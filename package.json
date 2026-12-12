@@ -1,0 +1,29 @@
+{
+  "name": "kreotion",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=@kreotion/web",
+    "dev:web": "npm run dev --workspace=@kreotion/web",
+    "dev:api": "npm run dev --workspace=@kreotion/api",
+    "build": "npm run build --workspace=@kreotion/shared && npm run build --workspace=@kreotion/api && npm run build --workspace=@kreotion/web",
+    "typecheck": "npm run typecheck --workspace=@kreotion/shared && npm run typecheck --workspace=@kreotion/api && npm run typecheck --workspace=@kreotion/web",
+    "lint": "eslint .",
+    "test": "npm run test --workspace=@kreotion/shared && npm run test --workspace=@kreotion/api && npm run test --workspace=@kreotion/web"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.22.0",
+    "eslint": "^9.22.0",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "eslint-plugin-react-refresh": "^0.4.19",
+    "globals": "^17.0.0",
+    "typescript": "^5.8.2",
+    "typescript-eslint": "^8.26.1",
+    "vitest": "^3.0.8"
+  }
+}

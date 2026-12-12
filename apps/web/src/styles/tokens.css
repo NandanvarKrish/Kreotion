@@ -1,0 +1,104 @@
+@layer base {
+  :root {
+    --radius: 0.5rem;
+
+    /* Light Theme — Crisp warm-neutral paper aesthetic (Notion / Linear / Craft inspired) */
+    --background: 0 0% 100%;
+    --foreground: 222 18% 12%;
+
+    --surface: 210 20% 98.5%;
+    --surface-elevated: 0 0% 100%;
+    --surface-hover: 220 14% 95%;
+    --surface-active: 220 14% 92%;
+
+    --sidebar: 220 16% 97%;
+    --sidebar-foreground: 222 14% 24%;
+    --sidebar-muted: 220 10% 48%;
+    --sidebar-border: 220 13% 91%;
+    --sidebar-hover: 220 14% 93%;
+    --sidebar-active: 220 15% 89%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 222 18% 12%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 18% 12%;
+
+    /* Primary Brand Accent — Deep Indigo/Slate Ink */
+    --primary: 224 22% 16%;
+    --primary-foreground: 0 0% 99%;
+
+    --secondary: 220 14% 95%;
+    --secondary-foreground: 222 18% 16%;
+
+    --muted: 220 14% 95.5%;
+    --muted-foreground: 220 9% 46%;
+
+    --accent: 226 70% 55%;
+    --accent-foreground: 0 0% 100%;
+
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 100%;
+
+    --success: 152 60% 38%;
+    --success-foreground: 0 0% 100%;
+
+    --warning: 36 88% 48%;
+    --warning-foreground: 0 0% 100%;
+
+    --border: 220 13% 90%;
+    --border-subtle: 220 13% 94%;
+    --input: 220 13% 87%;
+    --ring: 226 70% 55%;
+  }
+
+  .dark {
+    /* Dark Theme — Deep charcoal slate, zero harsh pure-black glare */
+    --background: 224 14% 9%;
+    --foreground: 220 14% 93%;
+
+    --surface: 224 13% 11.5%;
+    --surface-elevated: 224 13% 13.5%;
+    --surface-hover: 224 12% 16%;
+    --surface-active: 224 12% 19%;
+
+    --sidebar: 224 15% 7.5%;
+    --sidebar-foreground: 220 12% 84%;
+    --sidebar-muted: 220 9% 54%;
+    --sidebar-border: 224 12% 15%;
+    --sidebar-hover: 224 12% 13%;
+    --sidebar-active: 224 12% 17%;
+
+    --card: 224 13% 11.5%;
+    --card-foreground: 220 14% 93%;
+
+    --popover: 224 13% 12.5%;
+    --popover-foreground: 220 14% 93%;
+
+    --primary: 220 14% 94%;
+    --primary-foreground: 224 14% 9%;
+
+    --secondary: 224 12% 16%;
+    --secondary-foreground: 220 14% 90%;
+
+    --muted: 224 12% 15%;
+    --muted-foreground: 220 9% 58%;
+
+    --accent: 224 78% 64%;
+    --accent-foreground: 0 0% 100%;
+
+    --destructive: 0 68% 58%;
+    --destructive-foreground: 0 0% 100%;
+
+    --success: 152 55% 46%;
+    --success-foreground: 0 0% 100%;
+
+    --warning: 38 88% 56%;
+    --warning-foreground: 224 14% 9%;
+
+    --border: 224 12% 17%;
+    --border-subtle: 224 12% 14%;
+    --input: 224 12% 21%;
+    --ring: 224 78% 64%;
+  }
+}
