@@ -1,16 +1,26 @@
 import * as React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { CreateWorkspaceInput, UpdateWorkspaceInput } from '@kreotion/shared';
-import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase';
+import type {
+  CreateWorkspaceInput,
+  ObsidianImportRequest,
+  UpdateWorkspaceInput,
+  WorkspaceSummary,
+} from '@kreotion/shared';
 import {
   createWorkspace,
   deleteWorkspace,
+  exportWorkspaceMarkdown,
   fetchOpenWorkspaces,
+  fetchVaultInfo,
+  importObsidianVault,
+  openVaultDirectory,
+  persistActiveWorkspace,
   updateWorkspace,
 } from '@/features/workspace/services/workspace.service';
 import { useShellStore } from '@/stores/shell.store';
 
 export const workspaceKeys = {
+  vault: ['vault', 'info'] as const,
   all: ['workspaces', 'open'] as const,
 };
 
@@ -19,37 +29,20 @@ export function useWorkspaces() {
   const activeWorkspaceId = useShellStore((s) => s.activeWorkspaceId);
   const setActiveWorkspaceId = useShellStore((s) => s.setActiveWorkspaceId);
 
+  const vaultQuery = useQuery({
+    queryKey: workspaceKeys.vault,
+    queryFn: fetchVaultInfo,
+    retry: false,
+  });
+
   const query = useQuery({
     queryKey: workspaceKeys.all,
     queryFn: fetchOpenWorkspaces,
-    enabled: isSupabaseConfigured,
+    retry: false,
   });
 
-  // Subscribe to Realtime changes on open workspaces
-  React.useEffect(() => {
-    if (!isSupabaseConfigured) return;
-    const supabase = getSupabaseClient();
-    const channel = supabase
-      .channel('open-workspaces')
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'workspaces',
-        },
-        () => {
-          void queryClient.invalidateQueries({ queryKey: workspaceKeys.all });
-        },
-      )
-      .subscribe();
-
-    return () => {
-      void supabase.removeChannel(channel);
-    };
-  }, [queryClient]);
-
   const workspaces = React.useMemo(() => query.data ?? [], [query.data]);
+  const vaultActiveId = vaultQuery.data?.activeWorkspaceId ?? null;
 
   const activeWorkspace = React.useMemo(() => {
     if (workspaces.length === 0) return null;
@@ -57,24 +50,44 @@ export function useWorkspaces() {
       const matched = workspaces.find((w) => w.id === activeWorkspaceId);
       if (matched) return matched;
     }
+    if (vaultActiveId) {
+      const matchedVault = workspaces.find((w) => w.id === vaultActiveId);
+      if (matchedVault) return matchedVault;
+    }
     return workspaces[0] ?? null;
-  }, [workspaces, activeWorkspaceId]);
+  }, [workspaces, activeWorkspaceId, vaultActiveId]);
 
   React.useEffect(() => {
     if (activeWorkspace && activeWorkspace.id !== activeWorkspaceId) {
       setActiveWorkspaceId(activeWorkspace.id);
+    } else if (workspaces.length === 0 && activeWorkspaceId !== null) {
+      setActiveWorkspaceId(null);
     }
-  }, [activeWorkspace, activeWorkspaceId, setActiveWorkspaceId]);
+  }, [activeWorkspace, activeWorkspaceId, workspaces.length, setActiveWorkspaceId]);
 
   const invalidate = React.useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: workspaceKeys.all });
+    void queryClient.invalidateQueries({ queryKey: workspaceKeys.vault });
   }, [queryClient]);
+
+  const switchActiveWorkspace = React.useCallback(
+    (workspaceId: string) => {
+      setActiveWorkspaceId(workspaceId);
+      void persistActiveWorkspace(workspaceId).then(() => {
+        void queryClient.invalidateQueries({ queryKey: workspaceKeys.vault });
+      });
+    },
+    [queryClient, setActiveWorkspaceId],
+  );
 
   const createMutation = useMutation({
     mutationFn: (input: CreateWorkspaceInput) => createWorkspace(input),
     onSuccess: (created) => {
-      invalidate();
+      queryClient.setQueryData<WorkspaceSummary[]>(workspaceKeys.all, (prev) =>
+        prev ? [...prev, created] : [created],
+      );
       setActiveWorkspaceId(created.id);
+      invalidate();
     },
   });
 
@@ -99,12 +112,43 @@ export function useWorkspaces() {
     },
   });
 
+  const switchVaultMutation = useMutation({
+    mutationFn: (vaultPath: string) => openVaultDirectory(vaultPath),
+    onSuccess: async () => {
+      setActiveWorkspaceId(null);
+      await queryClient.invalidateQueries();
+    },
+  });
+
+  const importObsidianMutation = useMutation({
+    mutationFn: (input: ObsidianImportRequest) => importObsidianVault(input),
+    onSuccess: (res) => {
+      invalidate();
+      setActiveWorkspaceId(res.workspaceId);
+    },
+  });
+
+  const exportMarkdownMutation = useMutation({
+    mutationFn: ({
+      workspaceId,
+      targetPath,
+    }: {
+      workspaceId: string;
+      targetPath: string;
+    }) => exportWorkspaceMarkdown(workspaceId, targetPath),
+  });
+
   return {
+    vaultInfo: vaultQuery.data ?? null,
     workspaces,
     activeWorkspace,
-    isLoading: query.isLoading,
-    error: query.error,
-    refetch: query.refetch,
+    isLoading: query.isLoading || vaultQuery.isLoading,
+    error: query.error ?? vaultQuery.error ?? null,
+    refetch: async () => {
+      await vaultQuery.refetch();
+      await query.refetch();
+    },
+    switchActiveWorkspace,
     createWorkspace: createMutation.mutateAsync,
     isCreatingWorkspace: createMutation.isPending,
     updateWorkspace: (workspaceId: string, input: UpdateWorkspaceInput) =>
@@ -112,5 +156,12 @@ export function useWorkspaces() {
     isUpdatingWorkspace: updateMutation.isPending,
     deleteWorkspace: deleteMutation.mutateAsync,
     isDeletingWorkspace: deleteMutation.isPending,
+    switchVault: switchVaultMutation.mutateAsync,
+    isSwitchingVault: switchVaultMutation.isPending,
+    importObsidian: importObsidianMutation.mutateAsync,
+    isImportingObsidian: importObsidianMutation.isPending,
+    exportMarkdown: (workspaceId: string, targetPath: string) =>
+      exportMarkdownMutation.mutateAsync({ workspaceId, targetPath }),
+    isExportingMarkdown: exportMarkdownMutation.isPending,
   };
 }

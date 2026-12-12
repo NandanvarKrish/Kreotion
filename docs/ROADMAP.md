@@ -24,7 +24,7 @@ Each phase follows a strict 7-step lifecycle:
 | :--- | :--- | :--- | :--- |
 | **00** | Architecture & Foundation | Complete technical blueprints, schema, security model, conventions, docs | None |
 | **01** | Design System & App Shell | Monorepo setup, Tailwind/shadcn tokens, light/dark themes, responsive shell | Phase 00 |
-| **02** | Auth & Workspace Management | Supabase Auth, profiles, workspace CRUD, invites, RBAC middleware & RLS | Phase 01 |
+| **02** | Workspace Management *(Auth Removed)* | Workspace CRUD, settings, schema contracts (auth/session layer removed) | Phase 01 |
 | **03** | Page Hierarchy & Navigation | Nested page tree, sidebar dnd-kit, breadcrumbs, favorites, trash, page meta | Phase 02 |
 | **04** | Block-Based Editor | Tiptap + ProseMirror schema, core blocks, fractional ordering, autosave | Phase 03 |
 | **05** | Editor Interactions & Slash Commands | `/` command menu, floating toolbar, dnd-kit block handles, columns, embeds | Phase 04 |
@@ -48,11 +48,11 @@ Each phase follows a strict 7-step lifecycle:
 - **Exit Criteria:** User reviews and approves architecture and documentation baseline.
 
 ### Phase 01 — Design System and Application Shell *(Complete)*
-- **Deliverables:** Workspace monorepo (`apps/web`, `apps/api`, `packages/shared`, `supabase/`), Vite + React + TS + Tailwind + shadcn/ui setup, typography/spacing/color tokens (light & dark with pre-paint persistence), core PostgreSQL schema & RLS migration (`profiles`, `workspaces`, `workspace_members`, `pages`, `page_favorites`, `notifications`), Supabase Auth gate, real TanStack Query + Realtime services (`useAuthSession`, `useWorkspaces`, `useWorkspacePages`, `useNotifications`), collapsible sidebar with nested page tree, workspace switcher, user profile menu, top bar breadcrumbs, search command dialog, settings dialog, trash popover, home dashboard, inbox view, page view shell, empty/loading/error primitives, `/health` endpoint on `apps/api`, Vitest + ESLint + strict TypeScript setup.
+- **Deliverables:** Workspace monorepo (`apps/web`, `apps/api`, `packages/shared`), Vite + React + TS + Tailwind + shadcn/ui setup, typography/spacing/color tokens (light & dark with pre-paint persistence), TanStack Query data hooks (`useWorkspaces`, `useWorkspacePages`, `useNotifications`), collapsible sidebar with nested page tree, workspace switcher, top bar breadcrumbs, search command dialog, settings dialog, trash popover, home dashboard, inbox view, page view shell, empty/loading/error primitives, `/health` endpoint on `apps/api`, Vitest + ESLint + strict TypeScript setup.
 - **Exit Criteria:** Clean build, typecheck, lint, and tests passing; 100% database-driven architecture with zero hardcoded/mock application content.
 
 ### Phase 02 — Authentication and Workspace Management *(Complete)*
-- **Deliverables:** Supabase migration `20261208000001_auth_profiles_workspaces_invitations.sql` extending `profiles` (`username`, `bio`, avatar Storage bucket + RLS) and `workspaces` (`description`), adding `workspace_invitations`, `audit_logs`, hardened `workspace_members` RBAC RLS policies, and atomic RPCs (`create_workspace_with_owner`, `transfer_workspace_ownership`, `create_workspace_invitation`, `accept_workspace_invitation`); shared Zod schemas & RBAC helpers in `packages/shared`; Node.js API JWT + RBAC middleware and invitation routes in `apps/api`; full Auth UI (login, signup, email verification, forgot/reset password, protected routes), Profile editor, Workspace settings/delete, Members & Invitations management, and `/invite` acceptance flow.
+- **Deliverables:** Shared Zod schemas in `packages/shared`; `apps/api` Node.js server; Workspace settings and deletion UI (`WorkspaceSettingsPanel`, `WorkspaceEmptyOnboarding`). Auth and external BaaS dependencies were subsequently removed cleanly.
 - **Exit Criteria:** Build, strict typecheck, ESLint, and full unit/API/component tests passing for auth, RBAC, workspace management, and invitations.
 
 ### Phase 03 — Page Hierarchy and Navigation
@@ -60,7 +60,7 @@ Each phase follows a strict 7-step lifecycle:
 - **Exit Criteria:** Arbitrary nesting, cycle-prevention checks, and fractional reordering verified by unit and integration tests.
 
 ### Phase 04 — Block-Based Editor *(Complete)*
-- **Deliverables:** Supabase migration `20261208000002_blocks_and_storage.sql` (`blocks`, `page_media`, `pages.doc_version`, atomic `save_page_blocks` RPC with conflict detection, RLS, private `workspace-assets` Storage bucket); shared fractional indexing (`fractional-index.ts`), block schemas (`editor.schema.ts`), and diff engine (`block-diff.ts`); Tiptap + ProseMirror editor (`BlockEditor`) with stable `blockId` identity, Text/List/Toggle/Callout/Code (Lowlight + language selector + copy)/Media (Image/Video/Audio/File via Supabase Storage signed URLs + XHR progress)/Bookmark/Embed/Table/Equation (KaTeX)/TOC/Breadcrumb blocks, BubbleMenu rich formatting, searchable categorized `/` Slash Commands, `@` workspace member & page Mentions, hover block gutter (`+`, `⋮⋮` drag-and-drop reordering, context menu), debounced autosave with retry/conflict/local recovery, and `PageViewShell` integration.
+- **Deliverables:** Shared fractional indexing (`fractional-index.ts`), block schemas (`editor.schema.ts`), and diff engine (`block-diff.ts`); Tiptap + ProseMirror editor (`BlockEditor`) with stable `blockId` identity, Text/List/Toggle/Callout/Code (Lowlight + language selector + copy)/Media (Image/Video/Audio/File validation & signed-URL contract)/Bookmark/Embed/Table/Equation (KaTeX)/TOC/Breadcrumb blocks, BubbleMenu rich formatting, searchable categorized `/` Slash Commands, `@` Mentions, hover block gutter (`+`, `⋮⋮` drag-and-drop reordering, context menu), debounced autosave with conflict/local draft recovery, and `PageViewShell` integration.
 - **Exit Criteria:** Full build, strict TypeScript check, ESLint, and unit/component tests passing across all block types, formatting, slash commands, reordering, autosave conflict handling, media validation, and permissions.
 
 ### Phase 05 — Editor Interactions and Slash Commands
@@ -84,7 +84,7 @@ Each phase follows a strict 7-step lifecycle:
 - **Exit Criteria:** Users can manage tasks across multiple project databases from a unified My Tasks dashboard.
 
 ### Phase 10 — Collaboration and Permissions
-- **Deliverables:** `page_permissions` (user/workspace overrides + inheritance); `comment_threads`, `comments`, `notifications`; `@user` mention picker; Supabase Realtime presence (active avatars, block focus indicators, live page/row invalidation); page history snapshots & restore.
+- **Deliverables:** `page_permissions` (user/workspace overrides + inheritance); `comment_threads`, `comments`, `notifications`; `@user` mention picker; Realtime presence (active avatars, block focus indicators, live page/row invalidation); page history snapshots & restore.
 - **Exit Criteria:** Two concurrent sessions observe live presence, real-time comment updates, and permission enforcement (Viewer cannot edit).
 
 ### Phase 11 — Search and Discovery

@@ -5,7 +5,6 @@ import { Sheet, SheetContent } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/common/EmptyState';
 import { ErrorBoundary } from '@/components/common/ErrorBoundary';
-import { SupabaseSetupNotice } from '@/components/common/SupabaseSetupNotice';
 import { useNotifications } from '@/features/collaboration/hooks/useNotifications';
 import { useWorkspacePages } from '@/features/navigation/hooks/useWorkspacePages';
 import { HomeDashboard } from '@/features/shell/components/HomeDashboard';
@@ -17,7 +16,6 @@ import { Sidebar } from '@/features/shell/components/Sidebar';
 import { TopBar } from '@/features/shell/components/TopBar';
 import { WorkspaceEmptyOnboarding } from '@/features/workspace/components/WorkspaceEmptyOnboarding';
 import { useWorkspaces } from '@/features/workspace/hooks/useWorkspaces';
-import { isSupabaseConfigured } from '@/lib/supabase';
 import { useShellStore } from '@/stores/shell.store';
 import { useThemeStore } from '@/stores/theme.store';
 import { cn } from '@/lib/utils';
@@ -28,7 +26,6 @@ export function AppShell() {
   const setMobileSidebarOpen = useShellStore((s) => s.setMobileSidebarOpen);
   const setSearchOpen = useShellStore((s) => s.setSearchOpen);
   const toggleSidebar = useShellStore((s) => s.toggleSidebar);
-  const setActiveWorkspaceId = useShellStore((s) => s.setActiveWorkspaceId);
   const activeRoute = useShellStore((s) => s.activeRoute);
   const syncResolvedTheme = useThemeStore((s) => s.syncResolvedTheme);
 
@@ -67,10 +64,6 @@ export function AppShell() {
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [setSearchOpen, toggleSidebar]);
-
-  if (!isSupabaseConfigured) {
-    return <SupabaseSetupNotice />;
-  }
 
   if (workspaceQuery.isLoading) {
     return (
@@ -153,7 +146,7 @@ export function AppShell() {
             favoritePages={pageQuery.favoritePages}
             pagesLoading={pageQuery.isLoading}
             unreadInboxCount={notificationQuery.unreadCount}
-            onSwitchWorkspace={setActiveWorkspaceId}
+            onSwitchWorkspace={workspaceQuery.switchActiveWorkspace}
             onCreateWorkspace={(input) => workspaceQuery.createWorkspace(input)}
             pageActions={pageTreeActions}
             onRestorePage={pageQuery.restorePageFromTrash}
@@ -174,7 +167,7 @@ export function AppShell() {
             favoritePages={pageQuery.favoritePages}
             pagesLoading={pageQuery.isLoading}
             unreadInboxCount={notificationQuery.unreadCount}
-            onSwitchWorkspace={setActiveWorkspaceId}
+            onSwitchWorkspace={workspaceQuery.switchActiveWorkspace}
             onCreateWorkspace={(input) => workspaceQuery.createWorkspace(input)}
             pageActions={pageTreeActions}
             onRestorePage={pageQuery.restorePageFromTrash}
@@ -244,10 +237,17 @@ export function AppShell() {
       />
       <SettingsDialog
         activeWorkspace={activeWorkspace}
+        vaultInfo={workspaceQuery.vaultInfo}
         isUpdatingWorkspace={workspaceQuery.isUpdatingWorkspace}
         isDeletingWorkspace={workspaceQuery.isDeletingWorkspace}
+        isSwitchingVault={workspaceQuery.isSwitchingVault}
+        isImportingObsidian={workspaceQuery.isImportingObsidian}
+        isExportingMarkdown={workspaceQuery.isExportingMarkdown}
         onUpdateWorkspace={workspaceQuery.updateWorkspace}
         onDeleteWorkspace={workspaceQuery.deleteWorkspace}
+        onSwitchVault={workspaceQuery.switchVault}
+        onImportObsidian={workspaceQuery.importObsidian}
+        onExportMarkdown={workspaceQuery.exportMarkdown}
       />
     </div>
   );

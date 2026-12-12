@@ -8,7 +8,7 @@
     "packages/*"
   ],
   "scripts": {
-    "dev": "npm run dev --workspace=@kreotion/web",
+    "dev": "node scripts/dev.mjs",
     "dev:web": "npm run dev --workspace=@kreotion/web",
     "dev:api": "npm run dev --workspace=@kreotion/api",
     "build": "npm run build --workspace=@kreotion/shared && npm run build --workspace=@kreotion/api && npm run build --workspace=@kreotion/web",

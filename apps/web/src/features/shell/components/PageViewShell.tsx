@@ -109,7 +109,6 @@ export function PageViewShell({
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
-              void onRenamePage(page.id, titleDraft);
               e.currentTarget.blur();
             }
           }}

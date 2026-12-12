@@ -1,10 +1,12 @@
 import {
   ALLOWED_MEDIA_MIME_TYPES,
   MAX_MEDIA_BYTES,
+  type ApiErrorEnvelope,
+  type ApiSuccessEnvelope,
   type MediaKind,
   type PageMedia,
 } from '@kreotion/shared';
-import { getSupabaseClient } from '@/lib/supabase';
+import { apiRequest, resolveApiUrl } from '@/lib/api-client';
 
 export function inferMediaKind(mimeType: string): MediaKind {
   if (mimeType.startsWith('image/')) return 'image';
@@ -27,43 +29,6 @@ export function validateMediaFile(file: File, kind: MediaKind): void {
   }
 }
 
-function sanitizeFileName(name: string): string {
-  return name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80) || 'asset';
-}
-
-function uploadViaSignedUrlWithProgress(
-  signedUrl: string,
-  file: File,
-  onProgress?: (percent: number) => void,
-): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('PUT', signedUrl, true);
-    xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
-
-    xhr.upload.onprogress = (event) => {
-      if (event.lengthComputable && onProgress) {
-        onProgress(Math.min(99, Math.round((event.loaded / event.total) * 100)));
-      }
-    };
-
-    xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) {
-        onProgress?.(100);
-        resolve();
-      } else {
-        reject(new Error(`Storage upload failed with status ${String(xhr.status)}`));
-      }
-    };
-
-    xhr.onerror = () => {
-      reject(new Error('Network error during file upload'));
-    };
-
-    xhr.send(file);
-  });
-}
-
 export interface UploadPageMediaInput {
   workspaceId: string;
   pageId: string;
@@ -79,86 +44,83 @@ export async function uploadPageMedia(
   const mediaKind = input.mediaKind ?? inferMediaKind(input.file.type);
   validateMediaFile(input.file, mediaKind);
 
-  const supabase = getSupabaseClient();
-  const safeName = sanitizeFileName(input.file.name);
-  const storagePath = `workspaces/${input.workspaceId}/pages/${input.pageId}/${input.blockId}/${crypto.randomUUID()}-${safeName}`;
-
-  const { data: signedData, error: signError } = await supabase.storage
-    .from('workspace-assets')
-    .createSignedUploadUrl(storagePath);
-
-  if (signError) throw signError;
-
-  await uploadViaSignedUrlWithProgress(
-    signedData.signedUrl,
-    input.file,
-    input.onProgress,
+  const params = new URLSearchParams({
+    pageId: input.pageId,
+    blockId: input.blockId,
+    fileName: input.file.name,
+    mediaKind,
+  });
+  const url = resolveApiUrl(
+    `/api/workspaces/${input.workspaceId}/attachments?${params.toString()}`,
   );
 
-  const { data: mediaRow, error: insertError } = await supabase
-    .from('page_media')
-    .insert({
-      workspace_id: input.workspaceId,
-      page_id: input.pageId,
-      block_id: input.blockId,
-      storage_path: storagePath,
-      file_name: input.file.name,
-      mime_type: input.file.type || 'application/octet-stream',
-      size_bytes: input.file.size,
-      media_kind: mediaKind,
-      uploaded_by: null,
-    })
-    .select('*')
-    .single();
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url, true);
+    xhr.setRequestHeader(
+      'Content-Type',
+      input.file.type || 'application/octet-stream',
+    );
 
-  if (insertError) {
-    await supabase.storage.from('workspace-assets').remove([storagePath]);
-    throw insertError;
-  }
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && input.onProgress) {
+        input.onProgress(Math.min(99, Math.round((event.loaded / event.total) * 100)));
+      }
+    };
 
-  return {
-    id: mediaRow.id,
-    workspaceId: mediaRow.workspace_id,
-    pageId: mediaRow.page_id,
-    blockId: mediaRow.block_id,
-    storagePath: mediaRow.storage_path,
-    fileName: mediaRow.file_name,
-    mimeType: mediaRow.mime_type,
-    sizeBytes: mediaRow.size_bytes,
-    mediaKind: mediaRow.media_kind,
-    uploadedBy: mediaRow.uploaded_by,
-    createdAt: mediaRow.created_at,
-  };
+    xhr.onload = () => {
+      try {
+        const parsed = JSON.parse(xhr.responseText) as
+          | ApiSuccessEnvelope<PageMedia>
+          | ApiErrorEnvelope;
+        if (xhr.status >= 200 && xhr.status < 300 && 'data' in parsed) {
+          input.onProgress?.(100);
+          resolve(parsed.data);
+          return;
+        }
+        const message =
+          'error' in parsed
+            ? parsed.error.message
+            : `Upload failed with status ${String(xhr.status)}`;
+        reject(new Error(message));
+      } catch {
+        reject(new Error(`Upload failed with status ${String(xhr.status)}`));
+      }
+    };
+
+    xhr.onerror = () => {
+      reject(new Error('Network error while uploading attachment to local vault'));
+    };
+
+    xhr.send(input.file);
+  });
 }
 
 export async function createMediaSignedUrl(
   storagePath: string,
-  expiresInSeconds = 3600,
+  _expiresInSeconds = 3600,
+  workspaceId?: string,
 ): Promise<string> {
-  const supabase = getSupabaseClient();
-  const { data, error } = await supabase.storage
-    .from('workspace-assets')
-    .createSignedUrl(storagePath, expiresInSeconds);
-
-  if (error) throw error;
-  return data.signedUrl;
+  if (/^https?:\/\//i.test(storagePath)) {
+    return Promise.resolve(storagePath);
+  }
+  if (!workspaceId) {
+    return Promise.reject(
+      new Error('Workspace ID is required to resolve local vault attachment'),
+    );
+  }
+  const url = resolveApiUrl(
+    `/api/workspaces/${workspaceId}/attachments/content?path=${encodeURIComponent(storagePath)}`,
+  );
+  return Promise.resolve(url);
 }
 
 export async function deletePageMedia(
-  storagePath: string,
+  _storagePath: string,
   mediaId?: string,
 ): Promise<void> {
-  const supabase = getSupabaseClient();
-  const { error: storageError } = await supabase.storage
-    .from('workspace-assets')
-    .remove([storagePath]);
-  if (storageError) throw storageError;
-
-  if (mediaId) {
-    const { error: dbError } = await supabase
-      .from('page_media')
-      .delete()
-      .eq('id', mediaId);
-    if (dbError) throw dbError;
-  }
+  if (!mediaId) return;
+  await apiRequest<{ deleted: boolean }>(`/api/attachments/${mediaId}`, {
+    method: 'DELETE',
+  });
 }

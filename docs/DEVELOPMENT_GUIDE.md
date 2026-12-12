@@ -9,7 +9,6 @@
 
 - **Node.js:** v20+ LTS (verified on v24.22.3)
 - **Package Manager:** `npm` (v11+ workspaces enabled)
-- **Supabase CLI:** Latest (`supabase start` for local Postgres + pgvector + Auth + Storage + Realtime)
 - **IDE:** VS Code / Antigravity with TypeScript strict mode, ESLint, Prettier, and Tailwind CSS IntelliSense
 
 ---
@@ -39,7 +38,7 @@
 
 **Rule:** Never duplicate server entities inside Zustand stores when TanStack Query already manages the cache. Use optimistic updates in TanStack Query `onMutate` with deterministic rollback on error.
 
-**Dynamic Data Invariant:** Never hardcode application content, mock users, dummy records, or simulated backend responses anywhere in application code. All workspaces, pages, favorites, notifications, and user-specific state must originate from authenticated Supabase PostgreSQL queries and display explicit loading, empty, or error states when unpopulated.
+**Dynamic Data Invariant:** Never hardcode application content, mock users, dummy records, or simulated backend responses anywhere in application code. All workspaces, pages, favorites, and document state must originate from real backend database queries (or surface `BackendNotConfiguredError` honestly until a database backend is wired) and display explicit loading, empty, or error states.
 
 ---
 
@@ -71,7 +70,7 @@
 | :--- | :--- | :--- |
 | **Unit Tests** | Vitest | Fractional indexing, formula parser/evaluator, filter AST compiler, Zod schemas, block diff engine |
 | **Component Tests** | Vitest + React Testing Library | Editor slash menu, property editors, sidebar tree interactions, error/empty states |
-| **Database & RLS Tests** | Supabase local + Vitest / pgTAP | Multi-tenant RLS isolation (`owner`/`admin`/`member`/`guest`), tree triggers, FTS & pgvector functions |
+| **Database & API Tests** | Vitest | Service boundary validation, tree triggers, FTS & pgvector functions |
 | **End-to-End Tests** | Playwright | Auth flow, workspace creation, page editing & reload persistence, database views, comments, search |
 
 ### Pre-Phase Completion Gate

@@ -303,7 +303,7 @@ function BlockEditorCanvas({
           {blockSync.saveStatus === 'saving' && (
             <span className="inline-flex items-center gap-1 text-muted-foreground">
               <Loader2 className="h-3 w-3 animate-spin" />
-              Saving to PostgreSQL...
+              Saving to vault...
             </span>
           )}
           {blockSync.saveStatus === 'saved' && (

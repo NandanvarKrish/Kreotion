@@ -2,7 +2,21 @@ import type { ApiErrorEnvelope, ApiSuccessEnvelope } from '@kreotion/shared';
 
 const apiBaseUrl = import.meta.env.VITE_API_URL?.replace(/\/+$/, '') ?? '';
 
-export const isApiServerConfigured = apiBaseUrl.length > 0;
+export function resolveApiUrl(path: string): string {
+  return apiBaseUrl ? `${apiBaseUrl}${path}` : path;
+}
+
+export class ApiRequestError extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.name = 'ApiRequestError';
+    this.status = status;
+    this.code = code;
+  }
+}
 
 export async function apiRequest<T>(
   path: string,
@@ -11,24 +25,37 @@ export async function apiRequest<T>(
     body?: unknown;
   } = {},
 ): Promise<T> {
-  if (!apiBaseUrl) {
-    throw new Error('VITE_API_URL is not configured');
+  let response: Response;
+  try {
+    response = await fetch(resolveApiUrl(path), {
+      method: options.method ?? 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
+    });
+  } catch {
+    throw new Error(
+      'Unable to reach the local KREOTION vault server (apps/api). Start it with "npm run dev" or "npm run dev:api".',
+    );
   }
 
-  const response = await fetch(`${apiBaseUrl}${path}`, {
-    method: options.method ?? 'GET',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
-  });
-
-  const json = (await response.json()) as ApiSuccessEnvelope<T> | ApiErrorEnvelope;
+  let json: ApiSuccessEnvelope<T> | ApiErrorEnvelope;
+  try {
+    json = (await response.json()) as ApiSuccessEnvelope<T> | ApiErrorEnvelope;
+  } catch {
+    throw new ApiRequestError(
+      response.status,
+      'INTERNAL_ERROR',
+      `Unexpected response from vault server (HTTP ${String(response.status)})`,
+    );
+  }
 
   if (!response.ok || 'error' in json) {
+    const code = 'error' in json ? json.error.code : 'INTERNAL_ERROR';
     const message =
       'error' in json ? json.error.message : `Request failed with ${String(response.status)}`;
-    throw new Error(message);
+    throw new ApiRequestError(response.status, code, message);
   }
 
   return json.data;

@@ -7,7 +7,6 @@ import {
   type PersistedBlockSnapshot,
   type ProseMirrorJSONDoc,
 } from '@kreotion/shared';
-import { getSupabaseClient } from '@/lib/supabase';
 import {
   fetchPageDocument,
   savePageBlocks,
@@ -104,33 +103,6 @@ export function usePageBlocks(pageId: string) {
     setRemoteUpdateAvailable(false);
     setPendingRecoveryDraft(readLocalDraft(pageId));
   }, [pageId, query.data]);
-
-  // Realtime listener for remote changes on blocks / page doc_version
-  React.useEffect(() => {
-    if (!pageId) return;
-    const supabase = getSupabaseClient();
-    const channel = supabase
-      .channel(`page-blocks:${pageId}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'blocks',
-          filter: `page_id=eq.${pageId}`,
-        },
-        () => {
-          if (!isSavingRef.current) {
-            setRemoteUpdateAvailable(true);
-          }
-        },
-      )
-      .subscribe();
-
-    return () => {
-      void supabase.removeChannel(channel);
-    };
-  }, [pageId]);
 
   const clearTimers = React.useCallback(() => {
     if (debounceTimerRef.current !== null) {

@@ -1,0 +1,884 @@
+import type { BlockRecord, BlockUpsertPayload } from '../schemas/editor.schema.js';
+import type { ProseMirrorJSONNode } from '../editor/block-diff.js';
+import { extractPlainTextFromNode } from '../editor/block-diff.js';
+import { generateSequentialOrderKeys } from '../utils/fractional-index.js';
+
+export interface MarkdownSerializationOptions {
+  resolveInternalPageHref?: (pageId: string) => string | null;
+}
+
+function serializeInlineNodes(
+  nodes: ProseMirrorJSONNode[] | undefined,
+  options?: MarkdownSerializationOptions,
+): string {
+  if (!nodes || nodes.length === 0) return '';
+  return nodes
+    .map((node) => {
+      if (node.type === 'hardBreak') return '\n';
+      if (node.type === 'mention') {
+        const label = typeof node.attrs?.['label'] === 'string' ? node.attrs['label'] : '';
+        return `@${label}`;
+      }
+      if (node.type === 'text') {
+        let text = node.text ?? '';
+        const marks = node.marks ?? [];
+        for (const mark of marks) {
+          if (mark.type === 'code') {
+            text = `\`${text}\``;
+          } else if (mark.type === 'bold') {
+            text = `**${text}**`;
+          } else if (mark.type === 'italic') {
+            text = `*${text}*`;
+          } else if (mark.type === 'strike') {
+            text = `~~${text}~~`;
+          } else if (mark.type === 'underline') {
+            text = `<u>${text}</u>`;
+          } else if (mark.type === 'highlight') {
+            text = `==${text}==`;
+          } else if (mark.type === 'link') {
+            let href =
+              typeof mark.attrs?.['href'] === 'string' ? mark.attrs['href'] : '';
+            if (href.startsWith('kreotion://page/') && options?.resolveInternalPageHref) {
+              const targetId = href.slice('kreotion://page/'.length);
+              href = options.resolveInternalPageHref(targetId) ?? href;
+            }
+            text = `[${text}](${href})`;
+          }
+        }
+        return text;
+      }
+      return serializeInlineNodes(node.content, options);
+    })
+    .join('');
+}
+
+function serializeListItems(
+  items: ProseMirrorJSONNode[] | undefined,
+  kind: 'bullet' | 'ordered' | 'task',
+  indent = '',
+  options?: MarkdownSerializationOptions,
+): string {
+  if (!items || items.length === 0) return '';
+  return items
+    .map((item, idx) => {
+      const prefix =
+        kind === 'bullet'
+          ? '- '
+          : kind === 'ordered'
+            ? `${String(idx + 1)}. `
+            : `- [${item.attrs?.['checked'] === true ? 'x' : ' '}] `;
+
+      const children = item.content ?? [];
+      const lines: string[] = [];
+      children.forEach((child, childIdx) => {
+        if (child.type === 'paragraph') {
+          const lineText = serializeInlineNodes(child.content, options);
+          lines.push(
+            childIdx === 0 ? `${indent}${prefix}${lineText}` : `${indent}  ${lineText}`,
+          );
+        } else if (child.type === 'bulletList') {
+          lines.push(serializeListItems(child.content, 'bullet', `${indent}  `, options));
+        } else if (child.type === 'orderedList') {
+          lines.push(serializeListItems(child.content, 'ordered', `${indent}  `, options));
+        } else if (child.type === 'taskList') {
+          lines.push(serializeListItems(child.content, 'task', `${indent}  `, options));
+        } else {
+          lines.push(`${indent}  ${extractPlainTextFromNode(child)}`);
+        }
+      });
+      return lines.join('\n');
+    })
+    .join('\n');
+}
+
+function serializeTable(
+  node: ProseMirrorJSONNode,
+  options?: MarkdownSerializationOptions,
+): string {
+  const rows = node.content ?? [];
+  if (rows.length === 0) return '';
+  const matrix = rows.map((row) =>
+    (row.content ?? []).map((cell) => {
+      const cellText = (cell.content ?? [])
+        .map((c) => serializeInlineNodes(c.content, options))
+        .join(' ')
+        .replace(/\|/g, '\\|')
+        .trim();
+      return cellText || ' ';
+    }),
+  );
+
+  const colCount = Math.max(...matrix.map((r) => r.length), 1);
+  const padRow = (r: string[]) => {
+    const padded = [...r];
+    while (padded.length < colCount) padded.push(' ');
+    return `| ${padded.join(' | ')} |`;
+  };
+
+  const lines: string[] = [];
+  const header = matrix[0] ?? [];
+  lines.push(padRow(header));
+  lines.push(`| ${Array.from({ length: colCount }, () => '---').join(' | ')} |`);
+  for (const row of matrix.slice(1)) {
+    lines.push(padRow(row));
+  }
+  return lines.join('\n');
+}
+
+export function blockNodeToMarkdown(
+  type: string,
+  content: Record<string, unknown>,
+  props: Record<string, unknown>,
+  options?: MarkdownSerializationOptions,
+): string {
+  const node = {
+    ...(content as unknown as ProseMirrorJSONNode),
+    type,
+    attrs: props,
+  };
+
+  switch (type) {
+    case 'paragraph':
+      return serializeInlineNodes(node.content, options);
+    case 'heading': {
+      const rawLevel = Number(props['level'] ?? 1);
+      const level = Math.min(Math.max(Number.isFinite(rawLevel) ? rawLevel : 1, 1), 6);
+      return `${'#'.repeat(level)} ${serializeInlineNodes(node.content, options)}`;
+    }
+    case 'bulletList':
+      return serializeListItems(node.content, 'bullet', '', options);
+    case 'orderedList':
+      return serializeListItems(node.content, 'ordered', '', options);
+    case 'taskList':
+      return serializeListItems(node.content, 'task', '', options);
+    case 'blockquote': {
+      const inner = (node.content ?? [])
+        .map((c) => serializeInlineNodes(c.content, options))
+        .join('\n');
+      return inner
+        .split('\n')
+        .map((line) => `> ${line}`)
+        .join('\n');
+    }
+    case 'calloutBlock': {
+      const tone = typeof props['tone'] === 'string' ? props['tone'].toUpperCase() : 'NOTE';
+      const inner = (node.content ?? [])
+        .map((c) => serializeInlineNodes(c.content, options))
+        .join('\n');
+      const bodyLines = inner
+        .split('\n')
+        .map((line) => `> ${line}`)
+        .join('\n');
+      return `> [!${tone}]\n${bodyLines}`;
+    }
+    case 'toggleBlock': {
+      const title =
+        typeof props['title'] === 'string' && props['title'].trim()
+          ? props['title'].trim()
+          : 'Toggle';
+      const inner = (node.content ?? [])
+        .map((c) =>
+          blockNodeToMarkdown(
+            c.type,
+            c as unknown as Record<string, unknown>,
+            c.attrs ?? {},
+            options,
+          ),
+        )
+        .join('\n\n');
+      return `<details>\n<summary>${title}</summary>\n\n${inner}\n\n</details>`;
+    }
+    case 'horizontalRule':
+      return '---';
+    case 'codeBlock': {
+      const lang = typeof props['language'] === 'string' ? props['language'] : '';
+      const code = (node.content ?? []).map((c) => c.text ?? '').join('');
+      return `\`\`\`${lang}\n${code}\n\`\`\``;
+    }
+    case 'equationBlock': {
+      const latex = typeof props['latex'] === 'string' ? props['latex'] : '';
+      return `$$\n${latex}\n$$`;
+    }
+    case 'table':
+      return serializeTable(node, options);
+    case 'mediaBlock': {
+      const mediaKind = typeof props['mediaKind'] === 'string' ? props['mediaKind'] : 'file';
+      const fileName = typeof props['fileName'] === 'string' ? props['fileName'] : 'attachment';
+      const storagePath =
+        typeof props['storagePath'] === 'string' ? props['storagePath'] : fileName;
+      const caption = typeof props['caption'] === 'string' ? props['caption'] : fileName;
+      const encodedPath = storagePath.startsWith('Attachments/')
+        ? `../${storagePath}`
+        : storagePath;
+      return mediaKind === 'image'
+        ? `![${caption}](${encodedPath})`
+        : `[${fileName}](${encodedPath})`;
+    }
+    case 'bookmarkBlock': {
+      const title =
+        typeof props['title'] === 'string' && props['title'] ? props['title'] : 'Bookmark';
+      const url = typeof props['url'] === 'string' ? props['url'] : '';
+      return url ? `[${title}](${url})` : title;
+    }
+    case 'embedBlock': {
+      const url = typeof props['url'] === 'string' ? props['url'] : '';
+      return url ? `[Embed](${url})` : '<!-- kreotion:embed -->';
+    }
+    case 'tocBlock':
+      return '[[_TOC_]]';
+    case 'breadcrumbBlock':
+      return '<!-- kreotion:breadcrumb -->';
+    default:
+      return serializeInlineNodes(node.content, options) || extractPlainTextFromNode(node);
+  }
+}
+
+export function blocksToMarkdownBody(
+  blocks: Array<Pick<BlockRecord | BlockUpsertPayload, 'type' | 'orderKey' | 'content' | 'props'>>,
+  options?: MarkdownSerializationOptions,
+): string {
+  const sorted = [...blocks].sort((a, b) => a.orderKey.localeCompare(b.orderKey));
+  if (sorted.length === 0) return '';
+  return `${sorted
+    .map((block) => blockNodeToMarkdown(block.type, block.content, block.props, options))
+    .join('\n\n')}\n`;
+}
+
+function parseInlineMarkdown(text: string): ProseMirrorJSONNode[] {
+  if (!text) return [];
+  const nodes: ProseMirrorJSONNode[] = [];
+  const tokenRegex =
+    /(`[^`]+`|\*\*[^*]+\*\*|__[^_]+__|==[^=]+==|~~[^~]+~~|\*[^*]+\*|_[^_\s][^_]*_|<u>[^<]+<\/u>|<mark>[^<]+<\/mark>|\[\[[^\]]+\]\]|\[[^\]]+\]\([^)]+\))/g;
+
+  let lastIndex = 0;
+  for (const match of text.matchAll(tokenRegex)) {
+    const idx = match.index;
+    if (idx > lastIndex) {
+      nodes.push({ type: 'text', text: text.slice(lastIndex, idx) });
+    }
+    const token = match[0];
+    if (token.startsWith('`') && token.endsWith('`')) {
+      nodes.push({
+        type: 'text',
+        text: token.slice(1, -1),
+        marks: [{ type: 'code' }],
+      });
+    } else if (
+      (token.startsWith('**') && token.endsWith('**')) ||
+      (token.startsWith('__') && token.endsWith('__'))
+    ) {
+      nodes.push({
+        type: 'text',
+        text: token.slice(2, -2),
+        marks: [{ type: 'bold' }],
+      });
+    } else if (token.startsWith('==') && token.endsWith('==')) {
+      nodes.push({
+        type: 'text',
+        text: token.slice(2, -2),
+        marks: [{ type: 'highlight' }],
+      });
+    } else if (token.startsWith('<mark>') && token.endsWith('</mark>')) {
+      nodes.push({
+        type: 'text',
+        text: token.slice(6, -7),
+        marks: [{ type: 'highlight' }],
+      });
+    } else if (token.startsWith('<u>') && token.endsWith('</u>')) {
+      nodes.push({
+        type: 'text',
+        text: token.slice(3, -4),
+        marks: [{ type: 'underline' }],
+      });
+    } else if (token.startsWith('~~') && token.endsWith('~~')) {
+      nodes.push({
+        type: 'text',
+        text: token.slice(2, -2),
+        marks: [{ type: 'strike' }],
+      });
+    } else if (
+      (token.startsWith('*') && token.endsWith('*')) ||
+      (token.startsWith('_') && token.endsWith('_'))
+    ) {
+      nodes.push({
+        type: 'text',
+        text: token.slice(1, -1),
+        marks: [{ type: 'italic' }],
+      });
+    } else if (token.startsWith('[[') && token.endsWith(']]')) {
+      const inner = token.slice(2, -2);
+      const [targetPart, aliasPart] = inner.split('|');
+      const rawTarget = (targetPart ?? '').trim();
+      const targetWithoutHeading = rawTarget.split('#')[0]?.trim() || rawTarget;
+      const label = (aliasPart ?? targetWithoutHeading).trim() || rawTarget;
+      nodes.push({
+        type: 'text',
+        text: label,
+        marks: [{ type: 'link', attrs: { href: `kreotion://note/${encodeURIComponent(targetWithoutHeading)}` } }],
+      });
+    } else {
+      const linkMatch = token.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+      if (linkMatch) {
+        nodes.push({
+          type: 'text',
+          text: linkMatch[1] ?? '',
+          marks: [{ type: 'link', attrs: { href: linkMatch[2] ?? '' } }],
+        });
+      } else {
+        nodes.push({ type: 'text', text: token });
+      }
+    }
+    lastIndex = idx + token.length;
+  }
+
+  if (lastIndex < text.length) {
+    nodes.push({ type: 'text', text: text.slice(lastIndex) });
+  }
+
+  return nodes;
+}
+
+function makeParagraphNode(line: string): ProseMirrorJSONNode {
+  const inline = parseInlineMarkdown(line);
+  return inline.length > 0 ? { type: 'paragraph', content: inline } : { type: 'paragraph' };
+}
+
+interface FlatListEntry {
+  indent: number;
+  kind: 'bulletList' | 'orderedList' | 'taskList';
+  text: string;
+  checked?: boolean;
+}
+
+function classifyListLine(rawLine: string): FlatListEntry | null {
+  const expanded = rawLine.replace(/\t/g, '  ');
+  const indentMatch = expanded.match(/^(\s*)/);
+  const indent = indentMatch ? indentMatch[1]?.length ?? 0 : 0;
+  const trimmed = expanded.trim();
+
+  const taskMatch = trimmed.match(/^[-*+]\s+\[([ xX])\]\s+(.*)$/);
+  if (taskMatch) {
+    return {
+      indent,
+      kind: 'taskList',
+      text: taskMatch[2] ?? '',
+      checked: (taskMatch[1] ?? ' ').toLowerCase() === 'x',
+    };
+  }
+
+  const bulletMatch = trimmed.match(/^[-*+]\s+(.*)$/);
+  if (bulletMatch) {
+    return {
+      indent,
+      kind: 'bulletList',
+      text: bulletMatch[1] ?? '',
+    };
+  }
+
+  const orderedMatch = trimmed.match(/^\d+\.\s+(.*)$/);
+  if (orderedMatch) {
+    return {
+      indent,
+      kind: 'orderedList',
+      text: orderedMatch[1] ?? '',
+    };
+  }
+
+  return null;
+}
+
+function buildNestedListNode(entries: FlatListEntry[]): {
+  rootKind: 'bulletList' | 'orderedList' | 'taskList';
+  node: ProseMirrorJSONNode;
+  plainText: string;
+} {
+  const rootKind = entries[0]?.kind ?? 'bulletList';
+
+  const buildAtIndent = (
+    startIdx: number,
+    minIndent: number,
+    kind: 'bulletList' | 'orderedList' | 'taskList',
+  ): { node: ProseMirrorJSONNode; nextIdx: number } => {
+    const items: ProseMirrorJSONNode[] = [];
+    let idx = startIdx;
+
+    while (idx < entries.length) {
+      const entry = entries[idx];
+      if (!entry) break;
+      if (entry.indent < minIndent) break;
+      if (entry.indent === minIndent && entry.kind !== kind && items.length > 0) {
+        break;
+      }
+
+      const itemNode: ProseMirrorJSONNode =
+        kind === 'taskList'
+          ? {
+              type: 'taskItem',
+              attrs: { checked: entry.checked ?? false },
+              content: [makeParagraphNode(entry.text)],
+            }
+          : {
+              type: 'listItem',
+              content: [makeParagraphNode(entry.text)],
+            };
+
+      idx += 1;
+
+      while (idx < entries.length) {
+        const nextEntry = entries[idx];
+        if (!nextEntry || nextEntry.indent <= minIndent) break;
+        const nested = buildAtIndent(idx, nextEntry.indent, nextEntry.kind);
+        itemNode.content = [...(itemNode.content ?? []), nested.node];
+        idx = nested.nextIdx;
+      }
+
+      items.push(itemNode);
+    }
+
+    return {
+      node: { type: kind, content: items },
+      nextIdx: idx,
+    };
+  };
+
+  const baseIndent = entries[0]?.indent ?? 0;
+  const built = buildAtIndent(0, baseIndent, rootKind);
+  return {
+    rootKind,
+    node: built.node,
+    plainText: entries.map((e) => e.text).join(' '),
+  };
+}
+
+function splitMarkdownTableRow(rowLine: string): string[] {
+  const trimmed = rowLine.trim().replace(/^\|/, '').replace(/\|$/, '');
+  return trimmed.split(/(?<!\\)\|/).map((cell) => cell.replace(/\\\|/g, '|').trim());
+}
+
+function isTableSeparatorLine(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed.includes('|') && !trimmed.includes('-')) return false;
+  const cells = splitMarkdownTableRow(trimmed);
+  return (
+    cells.length > 0 &&
+    cells.every((cell) => /^:?-{3,}:?$/.test(cell.replace(/\s+/g, '')))
+  );
+}
+
+const ATTACHMENT_EXT_REGEX =
+  /\.(png|jpe?g|webp|gif|svg|pdf|mp4|webm|mov|mp3|wav|ogg|txt|csv|json|zip)$/i;
+
+function inferAttachmentKindFromName(
+  fileName: string,
+): 'image' | 'video' | 'audio' | 'file' {
+  const lower = fileName.toLowerCase();
+  if (/\.(png|jpe?g|webp|gif|svg)$/.test(lower)) return 'image';
+  if (/\.(mp4|webm|mov)$/.test(lower)) return 'video';
+  if (/\.(mp3|wav|ogg)$/.test(lower)) return 'audio';
+  return 'file';
+}
+
+export interface MarkdownReferences {
+  attachmentRefs: string[];
+  pageLinkRefs: string[];
+  tags: string[];
+  hasObsidianSyntax: boolean;
+}
+
+export function extractMarkdownReferences(markdownBody: string): MarkdownReferences {
+  const attachmentRefs = new Set<string>();
+  const pageLinkRefs = new Set<string>();
+  const tags = new Set<string>();
+  let hasObsidianSyntax = false;
+
+  const cleaned = markdownBody.replace(/\r\n/g, '\n');
+
+  // Strip fenced code blocks before scanning links/tags
+  const withoutCode = cleaned.replace(/```[\s\S]*?```/g, '');
+
+  for (const match of withoutCode.matchAll(/!\[\[([^\]]+)\]\]/g)) {
+    hasObsidianSyntax = true;
+    const raw = (match[1] ?? '').split('|')[0]?.trim();
+    if (raw) attachmentRefs.add(raw);
+  }
+
+  for (const match of withoutCode.matchAll(/(?<!!)\[\[([^\]]+)\]\]/g)) {
+    hasObsidianSyntax = true;
+    const raw = (match[1] ?? '').split('|')[0]?.split('#')[0]?.trim();
+    if (raw) pageLinkRefs.add(raw);
+  }
+
+  for (const match of withoutCode.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)) {
+    const raw = (match[1] ?? '').trim();
+    if (raw && !/^https?:\/\//i.test(raw) && !raw.startsWith('data:')) {
+      attachmentRefs.add(raw);
+    }
+  }
+
+  for (const match of withoutCode.matchAll(/(?<!!)\[[^\]]+\]\(([^)]+)\)/g)) {
+    const raw = (match[1] ?? '').trim();
+    if (!raw || /^https?:\/\//i.test(raw) || raw.startsWith('mailto:')) continue;
+    if (/\.md(#.*)?$/i.test(raw)) {
+      pageLinkRefs.add(raw.split('#')[0] ?? raw);
+    } else if (ATTACHMENT_EXT_REGEX.test(raw)) {
+      attachmentRefs.add(raw);
+    }
+  }
+
+  for (const match of withoutCode.matchAll(/(?:^|[\s(])#([a-zA-Z][a-zA-Z0-9/_-]{0,48})/g)) {
+    const tag = match[1]?.trim();
+    if (tag) tags.add(tag);
+  }
+
+  if (/==[^=]+==|%%[\s\S]*?%%|>\s*\[![a-zA-Z]+\]/m.test(withoutCode)) {
+    hasObsidianSyntax = true;
+  }
+
+  return {
+    attachmentRefs: [...attachmentRefs],
+    pageLinkRefs: [...pageLinkRefs],
+    tags: [...tags],
+    hasObsidianSyntax,
+  };
+}
+
+export interface ParsedMarkdownBlock {
+  type: string;
+  content: Record<string, unknown>;
+  props: Record<string, unknown>;
+  plainText: string;
+}
+
+/**
+ * Parses standard & Obsidian-compatible Markdown into structured Kreotion blocks.
+ */
+export function parseMarkdownToBlocks(markdownBody: string): ParsedMarkdownBlock[] {
+  const lines = markdownBody.replace(/\r\n/g, '\n').split('\n');
+  const blocks: ParsedMarkdownBlock[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i] ?? '';
+    const trimmed = line.trim();
+
+    if (!trimmed) {
+      i += 1;
+      continue;
+    }
+
+    // Fenced code block
+    if (trimmed.startsWith('```')) {
+      const lang = trimmed.slice(3).trim();
+      const codeLines: string[] = [];
+      i += 1;
+      while (i < lines.length && !(lines[i]?.trim().startsWith('```') ?? false)) {
+        codeLines.push(lines[i] ?? '');
+        i += 1;
+      }
+      i += 1;
+      const codeText = codeLines.join('\n');
+      blocks.push({
+        type: 'codeBlock',
+        content: codeText ? { content: [{ type: 'text', text: codeText }] } : {},
+        props: { language: lang || 'plaintext' },
+        plainText: codeText,
+      });
+      continue;
+    }
+
+    // Math equation block
+    if (trimmed === '$$') {
+      const eqLines: string[] = [];
+      i += 1;
+      while (i < lines.length && lines[i]?.trim() !== '$$') {
+        eqLines.push(lines[i] ?? '');
+        i += 1;
+      }
+      i += 1;
+      const latex = eqLines.join('\n').trim();
+      blocks.push({
+        type: 'equationBlock',
+        content: {},
+        props: { latex },
+        plainText: latex,
+      });
+      continue;
+    }
+
+    // GFM Pipe Table
+    if (
+      trimmed.includes('|') &&
+      i + 1 < lines.length &&
+      isTableSeparatorLine(lines[i + 1] ?? '')
+    ) {
+      const headerCells = splitMarkdownTableRow(trimmed);
+      i += 2;
+      const bodyMatrix: string[][] = [];
+      while (i < lines.length) {
+        const rowRaw = (lines[i] ?? '').trim();
+        if (!rowRaw || !rowRaw.includes('|')) break;
+        bodyMatrix.push(splitMarkdownTableRow(rowRaw));
+        i += 1;
+      }
+      const colCount = Math.max(headerCells.length, ...bodyMatrix.map((r) => r.length), 1);
+      const padCells = (cells: string[]) => {
+        const res = [...cells];
+        while (res.length < colCount) res.push('');
+        return res.slice(0, colCount);
+      };
+
+      const headerRowNode: ProseMirrorJSONNode = {
+        type: 'tableRow',
+        content: padCells(headerCells).map((text) => ({
+          type: 'tableHeader',
+          content: [makeParagraphNode(text)],
+        })),
+      };
+      const bodyRowNodes: ProseMirrorJSONNode[] = bodyMatrix.map((row) => ({
+        type: 'tableRow',
+        content: padCells(row).map((text) => ({
+          type: 'tableCell',
+          content: [makeParagraphNode(text)],
+        })),
+      }));
+
+      const tablePlain = [headerCells.join(' '), ...bodyMatrix.map((r) => r.join(' '))]
+        .join(' ')
+        .trim();
+
+      blocks.push({
+        type: 'table',
+        content: { content: [headerRowNode, ...bodyRowNodes] },
+        props: {},
+        plainText: tablePlain,
+      });
+      continue;
+    }
+
+    // Horizontal rule
+    if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
+      blocks.push({
+        type: 'horizontalRule',
+        content: {},
+        props: {},
+        plainText: '',
+      });
+      i += 1;
+      continue;
+    }
+
+    // TOC / Breadcrumb markers
+    if (trimmed === '[[_TOC_]]' || trimmed === '<!-- kreotion:toc -->') {
+      blocks.push({ type: 'tocBlock', content: {}, props: {}, plainText: '' });
+      i += 1;
+      continue;
+    }
+    if (trimmed === '<!-- kreotion:breadcrumb -->') {
+      blocks.push({ type: 'breadcrumbBlock', content: {}, props: {}, plainText: '' });
+      i += 1;
+      continue;
+    }
+
+    // Heading
+    const headingMatch = trimmed.match(/^(#{1,6})\s+(.*)$/);
+    if (headingMatch) {
+      const level = Math.min((headingMatch[1] ?? '#').length, 3);
+      const titleText = headingMatch[2] ?? '';
+      const inline = parseInlineMarkdown(titleText);
+      blocks.push({
+        type: 'heading',
+        content: inline.length > 0 ? { content: inline } : {},
+        props: { level },
+        plainText: titleText,
+      });
+      i += 1;
+      continue;
+    }
+
+    // Obsidian image/file embed ![[filename]] or Markdown image ![alt](src)
+    const obsidianEmbedMatch = trimmed.match(/^!\[\[([^\]]+)\]\]$/);
+    if (obsidianEmbedMatch) {
+      const target = (obsidianEmbedMatch[1] ?? '').split('|')[0]?.trim() ?? 'attachment';
+      const fileName = target.split('/').pop() ?? target;
+      blocks.push({
+        type: 'mediaBlock',
+        content: {},
+        props: {
+          mediaKind: inferAttachmentKindFromName(fileName),
+          fileName,
+          storagePath: target.startsWith('Attachments/') ? target : `Attachments/${target}`,
+          caption: fileName,
+        },
+        plainText: target,
+      });
+      i += 1;
+      continue;
+    }
+
+    const mdImageMatch = trimmed.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
+    if (mdImageMatch) {
+      const alt = mdImageMatch[1] ?? '';
+      const rawSrc = mdImageMatch[2] ?? '';
+      const normalizedPath = rawSrc.replace(/^\.\.\//, '');
+      const fileName = normalizedPath.split('/').pop() || alt || 'image';
+      blocks.push({
+        type: 'mediaBlock',
+        content: {},
+        props: {
+          mediaKind: inferAttachmentKindFromName(fileName),
+          fileName,
+          storagePath: normalizedPath,
+          caption: alt,
+        },
+        plainText: alt,
+      });
+      i += 1;
+      continue;
+    }
+
+    const mdAttachmentLinkMatch = trimmed.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+    if (
+      mdAttachmentLinkMatch &&
+      ATTACHMENT_EXT_REGEX.test(mdAttachmentLinkMatch[2] ?? '') &&
+      !/^https?:\/\//i.test(mdAttachmentLinkMatch[2] ?? '')
+    ) {
+      const label = mdAttachmentLinkMatch[1] ?? '';
+      const rawSrc = mdAttachmentLinkMatch[2] ?? '';
+      const normalizedPath = rawSrc.replace(/^\.\.\//, '');
+      const fileName = normalizedPath.split('/').pop() || label || 'attachment';
+      blocks.push({
+        type: 'mediaBlock',
+        content: {},
+        props: {
+          mediaKind: inferAttachmentKindFromName(fileName),
+          fileName,
+          storagePath: normalizedPath,
+          caption: label,
+        },
+        plainText: label,
+      });
+      i += 1;
+      continue;
+    }
+
+    // Callout or Blockquote (supports Obsidian > [!NOTE]+ foldable syntax)
+    if (trimmed.startsWith('>')) {
+      const quoteLines: string[] = [];
+      while (i < lines.length && (lines[i]?.trim().startsWith('>') ?? false)) {
+        quoteLines.push((lines[i] ?? '').trim().replace(/^>\s?/, ''));
+        i += 1;
+      }
+      const calloutHeader = quoteLines[0]?.match(/^\[!([a-zA-Z]+)\][+-]?\s*(.*)$/);
+      if (calloutHeader) {
+        const tone = (calloutHeader[1] ?? 'note').toLowerCase();
+        const remaining = [calloutHeader[2] ?? '', ...quoteLines.slice(1)].filter(
+          (l) => l.length > 0,
+        );
+        const bodyContent = remaining.map((l) => makeParagraphNode(l));
+        blocks.push({
+          type: 'calloutBlock',
+          content: {
+            content: bodyContent.length > 0 ? bodyContent : [{ type: 'paragraph' }],
+          },
+          props: { tone },
+          plainText: remaining.join(' '),
+        });
+      } else {
+        const bodyContent = quoteLines.map((l) => makeParagraphNode(l));
+        blocks.push({
+          type: 'blockquote',
+          content: {
+            content: bodyContent.length > 0 ? bodyContent : [{ type: 'paragraph' }],
+          },
+          props: {},
+          plainText: quoteLines.join(' '),
+        });
+      }
+      continue;
+    }
+
+    // Nested or Flat Lists (TaskList / BulletList / OrderedList)
+    const firstListEntry = classifyListLine(line);
+    if (firstListEntry) {
+      const entries: FlatListEntry[] = [firstListEntry];
+      i += 1;
+      while (i < lines.length) {
+        const nextEntry = classifyListLine(lines[i] ?? '');
+        if (!nextEntry) break;
+        entries.push(nextEntry);
+        i += 1;
+      }
+      const built = buildNestedListNode(entries);
+      blocks.push({
+        type: built.rootKind,
+        content: { content: built.node.content ?? [] },
+        props: {},
+        plainText: built.plainText,
+      });
+      continue;
+    }
+
+    // Paragraph (coalesce consecutive non-special lines)
+    const paraLines: string[] = [line];
+    i += 1;
+    while (i < lines.length) {
+      const next = lines[i] ?? '';
+      const nextTrim = next.trim();
+      if (
+        !nextTrim ||
+        nextTrim.startsWith('#') ||
+        nextTrim.startsWith('```') ||
+        nextTrim === '$$' ||
+        nextTrim.startsWith('>') ||
+        /^(-{3,}|\*{3,}|_{3,})$/.test(nextTrim) ||
+        classifyListLine(next) !== null ||
+        /^!\[/.test(nextTrim)
+      ) {
+        break;
+      }
+      paraLines.push(next);
+      i += 1;
+    }
+    const text = paraLines.join('\n');
+    const inline = parseInlineMarkdown(text);
+    blocks.push({
+      type: 'paragraph',
+      content: inline.length > 0 ? { content: inline } : {},
+      props: {},
+      plainText: text,
+    });
+  }
+
+  return blocks;
+}
+
+export function markdownToBlockRecords(
+  markdownBody: string,
+  meta: {
+    workspaceId: string;
+    pageId: string;
+    createdAt: string;
+    updatedAt: string;
+    createUuid: () => string;
+  },
+): BlockRecord[] {
+  const parsed = parseMarkdownToBlocks(markdownBody);
+  const orderKeys = generateSequentialOrderKeys(parsed.length);
+  return parsed.map((item, idx) => ({
+    id: meta.createUuid(),
+    workspaceId: meta.workspaceId,
+    pageId: meta.pageId,
+    parentBlockId: null,
+    type: item.type,
+    orderKey: orderKeys[idx] ?? `a${String(idx)}`,
+    content: item.content,
+    props: item.props,
+    plainText: item.plainText,
+    version: 1,
+    isDeleted: false,
+    createdBy: null,
+    updatedBy: null,
+    createdAt: meta.createdAt,
+    updatedAt: meta.updatedAt,
+  }));
+}

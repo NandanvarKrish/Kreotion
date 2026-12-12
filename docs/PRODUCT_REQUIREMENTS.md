@@ -24,7 +24,7 @@ Unlike fragmented tools where docs, tasks, wikis, and AI live in separate silos,
 ## 3. Core Functional Modules & Requirements
 
 ### 3.1 Workspace & Identity Management
-- **Authentication:** Email/password, magic link, and OAuth (Google/GitHub) via Supabase Auth; session persistence and secure sign-out.
+- **Direct Workspace Entry:** KREOTION opens directly into workspaces without a login or registration layer (`apps/web`), backed by clean service interfaces awaiting a replacement database backend.
 - **Multi-Workspace Support:** Users can belong to multiple workspaces and switch seamlessly without re-authenticating.
 - **Workspace Settings:** Name, icon, URL slug, member roster, pending email invitations, domain/link defaults, and deletion safeguards.
 - **Role-Based Access Control:** `Owner`, `Admin`, `Member`, and `Guest` roles at the workspace level, plus granular per-page/database sharing overrides (`Full Access`, `Can Edit`, `Can Comment`, `Can View`).

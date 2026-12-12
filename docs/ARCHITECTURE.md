@@ -13,7 +13,7 @@
 2. **Modular Domain Boundaries:** Frontend and backend codebases are organized by domain capability (`auth`, `workspaces`, `pages`, `editor`, `databases`, `tasks`, `collaboration`, `search`, `templates`, `ai`) with explicit contracts shared via Zod schemas.
 3. **Hybrid Persistence for Rich Editing & Queryability:** Tiptap/ProseMirror powers low-latency rich-text editing, while a normalized block/page/database data model in PostgreSQL enables deep linking, permissions, full-text search, vector indexing, and structured querying.
 4. **Clear State Separation:** Server/remote data lives in **TanStack Query**, transient client UI/workspace state lives in **Zustand**, and every boundary (forms, API payloads, JSONB structures) is validated with **Zod**.
-5. **Progressive Scalability:** The web client runs on **Vercel**, core data/auth/storage/realtime run on **Supabase**, and compute-intensive/privileged operations (Gemini AI streaming, formula evaluation, import/export, async embedding jobs, webhooks/automations) run on a dedicated **Node.js** backend service.
+5. **Progressive Scalability:** The web client runs on **Vercel**, relational/object persistence and realtime collaboration run behind dedicated **Node.js** backend services and PostgreSQL (`pgvector`), while keeping clear service-layer contracts in `apps/web` and `packages/shared`.
 
 ---
 
@@ -26,7 +26,7 @@
 | **Rich-Text Editor** | Tiptap, ProseMirror | Schema-driven block editor, extensions, slash commands, collaborative selection |
 | **Interactions** | dnd-kit | Drag-and-drop for blocks, sidebar tree reordering, Kanban boards, table columns |
 | **Client State & Validation** | Zustand, TanStack Query, Zod | UI state, normalized server caching/optimistic updates, runtime validation |
-| **Data & BaaS** | Supabase (PostgreSQL, Auth, Storage, Realtime) | Primary relational store, JWT auth, object storage, presence/broadcast/CDC |
+| **Data & Persistence** | Backend Database & Object Storage (Pending Replacement) | Relational store, object storage, and realtime transport decoupled behind `apps/web` service boundaries |
 | **Backend Service** | Node.js (TypeScript) | REST/SSE API server, AI orchestration, background workers, heavy exports |
 | **AI & Semantic Search** | Gemini API (`@google/genai`), `pgvector` | Streaming generation, structured extraction, RAG embeddings (`1536`-dim HNSW) |
 | **Hosting** | Vercel (Frontend), Node.js Host (Backend) | Edge-cached static SPA + scalable containerized Node.js API/worker |
@@ -43,48 +43,29 @@ flowchart TB
         SPA["KREOTION Web App\n(React, Tailwind, shadcn/ui, Zustand, TanStack Query)"]
     end
 
-    subgraph Backend["Node.js Service Layer (API + Async Workers)"]
-        API["Node.js API Server\n(Auth Middleware, Zod Validation, SSE Streaming)"]
-        Worker["Background Job Worker\n(Embeddings, Exports, Automations, Rollups)"]
-    end
-
-    subgraph Supabase["Supabase Platform"]
-        Auth["Supabase Auth\n(JWT / OAuth / Magic Links)"]
-        DB["PostgreSQL + pgvector\n(Normalized Data + RLS + FTS)"]
-        Storage["Supabase Storage\n(Signed Media & File Attachments)"]
-        Realtime["Supabase Realtime\n(Presence, Cursors, Broadcast, Postgres CDC)"]
+    subgraph Backend["Node.js Service Layer (API + Persistence Adapters)"]
+        API["Node.js API Server\n(HTTP Health, Validation, Domain Endpoints)"]
+        DB["PostgreSQL + pgvector\n(Replacement Persistence Layer Pending)"]
+        Storage["Object Storage\n(Replacement Storage Layer Pending)"]
     end
 
     Gemini["Google Gemini API\n(@google/genai: Flash / Pro / Embeddings)"]
 
     User --> SPA
-    SPA -->|"HTTPS / Auth JWT"| Auth
-    SPA -->|"PostgREST / Direct RLS Queries"| DB
-    SPA -->|"Signed Upload / Download"| Storage
-    SPA -->|"WebSocket (Presence / Broadcast / Changes)"| Realtime
-    SPA -->|"HTTPS / SSE (AI, Import/Export, Complex Mutations)"| API
-
-    API -->|"Verified User JWT or Scoped Service Role"| DB
-    API -->|"Signed URLs"| Storage
+    SPA -->|"Service Interfaces (BackendNotConfiguredError until wired)"| API
+    API --> DB
+    API --> Storage
     API -->|"Generate / Stream / Embed"| Gemini
-    API -->|"Enqueue Async Jobs"| DB
-    Worker -->|"Poll / Process Jobs"| DB
-    Worker -->|"Batch Embeddings"| Gemini
 ```
 
-### Data Access Split: Direct Supabase vs. Node.js API
+### Data Access Split: Frontend Services vs. Node.js API
 
-To maximize velocity while preserving strict security and clean boundaries:
+Until a replacement database and object storage backend are configured:
 
-1. **Direct Client -> Supabase (RLS-Protected):**
-   - Standard CRUD for pages, blocks, workspace settings, views, and comments where PostgreSQL RLS policies completely enforce access control.
-   - Real-time subscriptions (presence, cursor broadcasts, live row/page change notifications).
-   - Direct-to-Storage file uploads via short-lived signed upload URLs.
-2. **Client -> Node.js API Server -> Supabase / Gemini:**
-   - **Kreotion AI endpoints** (SSE streaming chat, workspace RAG, inline writing actions, structured database/task generation) — keeps Gemini API keys server-side and enforces token quotas.
-   - **Complex transactional workflows** (workspace provisioning, invite acceptance, recursive page/template duplication, bulk CSV/Markdown import & export).
-   - **Database engine compute** (server-side formula validation/evaluation, cross-database rollup recalculations, automation rule triggers).
-   - **Background workers** (chunking & embedding modified blocks into `pgvector`, scheduled reminders, cleanup jobs).
+1. **Frontend Service Layer (`apps/web/src/features/*/services/`):**
+   - Exposes typed contracts (`workspace.service.ts`, `pages.service.ts`, `blocks.service.ts`, `media.service.ts`) backed by `BackendNotConfiguredError` so operations fail honestly without fake data or simulated persistence.
+2. **Node.js API Server (`apps/api`):**
+   - Exposes `/health` cleanly and provides the Node.js host boundary for future relational persistence, storage signing, formula compute, and Gemini AI endpoints.
 
 ---
 
@@ -99,10 +80,6 @@ We will structure the repository as a cohesive TypeScript workspace (monorepo us
 │   └── api/                  # Node.js TypeScript backend (API + background workers)
 ├── packages/
 │   └── shared/               # Shared Zod schemas, domain types, formula AST, constants
-├── supabase/
-│   ├── migrations/           # Ordered, idempotent PostgreSQL & RLS migrations
-│   ├── seed.sql              # Minimal deterministic development seed (optional/dev-only)
-│   └── config.toml           # Local Supabase CLI configuration
 └── docs/                     # Project architecture, PRD, schema, and guides
 ```
 
@@ -128,8 +105,7 @@ src/
 │   ├── templates/            # Template gallery, instantiation flow, import/export modals
 │   └── ai/                   # Inline AI popover, AI sidebar chat, RAG citations, prompt presets
 ├── lib/
-│   ├── supabase.ts           # Typed Supabase client & auth helpers
-│   ├── api-client.ts         # Typed HTTP/SSE client for Node.js backend
+│   ├── api-client.ts         # Typed HTTP client & BackendNotConfiguredError
 │   └── utils.ts              # Pure utility helpers (cn, fractional indexing, date format)
 └── stores/                   # Zustand global UI stores (sidebar state, active modals, theme)
 ```
@@ -138,7 +114,7 @@ src/
 
 ```text
 src/
-├── config/                   # Env validation via Zod, logger, Gemini & Supabase clients
+├── config/                   # Env validation via Zod and runtime configuration
 ├── middleware/               # JWT verification, workspace RBAC guard, rate limiter, error handler
 ├── modules/
 │   ├── workspaces/           # Provisioning, invites, role transitions, audit events
@@ -200,4 +176,4 @@ Following Notion's proven domain model, **every database row (`database_rows`) i
 | **Editor Persistence** | Tiptap JSON AST synced to normalized `blocks` rows + page document snapshot | Normalized `blocks` rows enable per-block permissions, comments, block links/embeds, and granular RAG embeddings; page snapshot ensures fast single-read editor hydration. |
 | **Database Values Storage** | Hybrid: normalized `database_cell_values` (with typed columns for indexable filtering/sorting) + JSONB cache on `database_rows` | Typed columns allow B-tree/GIN Postgres indexes for instant `WHERE`/`ORDER BY`, while cached JSONB enables single-query row rendering without complex EAV pivoting. |
 | **AI Embeddings** | `gemini-embedding-001` at `1536` dimensions in `pgvector` (`vector(1536)`) with HNSW index | `1536` dimensions fits comfortably within pgvector's `2000`-dimension HNSW limit for `vector`, providing strong semantic accuracy and fast ANN search. |
-| **Realtime Collaboration** | Supabase Realtime Presence + Broadcast (cursor/block locks & delta patches) + Postgres CDC | Fits strictly within the approved Supabase stack; avoids running an external WebSocket/Yjs cluster while enabling live presence, typing indicators, and multi-tab sync. |
+| **Realtime Collaboration** | WebSocket / CDC Presence & Broadcast (Pending Backend) | Real-time cursor/block sync and multi-tab invalidation will bind to the chosen replacement backend transport. |

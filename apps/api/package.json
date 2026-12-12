@@ -12,7 +12,6 @@
   },
   "dependencies": {
     "@kreotion/shared": "*",
-    "@supabase/supabase-js": "^2.120.0",
     "zod": "^3.24.2"
   },
   "devDependencies": {

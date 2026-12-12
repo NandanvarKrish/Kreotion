@@ -65,7 +65,7 @@ A classic pitfall in block editors is choosing between storing a single opaque J
 - **Diff-Based Block Persistence:**
   1. On page load, TanStack Query fetches ordered `blocks` rows for `page_id` and hydrates a single ProseMirror JSON `doc`.
   2. On `editor.on('update')`, a lightweight **Block Diff Engine** compares the current ProseMirror block nodes (keyed by `blockId`) against the last persisted snapshot.
-  3. Only **inserted, modified, moved, or deleted `blocks`** are batched into a debounced (`400ms` idle / `2000ms` max wait) upsert/delete mutation to Supabase.
+  3. Only **inserted, modified, moved, or deleted `blocks`** are batched into a debounced (`400ms` idle / `2000ms` max wait) upsert/delete mutation to the backend persistence service.
   4. `flushPendingSaves()` executes immediately on `visibilitychange`, page navigation, or `beforeunload`.
 - **Optimistic Concurrency & Sync Status:** Each page editor tracks `syncState: 'saved' | 'saving' | 'offline' | 'conflict'` in Zustand so users never close a tab unknowingly with unsaved changes.
 
@@ -101,7 +101,7 @@ A classic pitfall in block editors is choosing between storing a single opaque J
 
 ## 5. Media, Files & Embeds
 
-- Images and files dropped or pasted into the editor immediately render an optimistic local preview (`URL.createObjectURL`) with a progress bar while uploading to **Supabase Storage** via a signed upload URL (`workspaces/{workspace_id}/pages/{page_id}/{asset_id}`).
+- Images and files dropped or pasted into the editor immediately render an optimistic preview/upload progress bar while uploading to the configured **Object Storage** service (`workspaces/{workspace_id}/pages/{page_id}/{asset_id}`).
 - Once uploaded, the block's `props.storagePath` is updated and persisted; rendering uses short-lived signed download URLs cached cleanly via TanStack Query.
 - Client-side validation enforces allowed MIME types and file size limits before upload; server/Storage policies enforce them authoritatively.
 
@@ -109,7 +109,7 @@ A classic pitfall in block editors is choosing between storing a single opaque J
 
 ## 6. Real-Time Collaboration Sync (Within Approved Stack)
 
-- Each active page subscribes to a Supabase Realtime channel `page:{page_id}`:
+- Each active page is designed to subscribe to a realtime channel `page:{page_id}` when a realtime backend is connected:
   - **Presence:** Tracks active users (name, avatar, color, currently focused `blockId`).
   - **Broadcast:** Emits lightweight block-level patch events (`block_upserted`, `block_deleted`, `block_reordered`) with `actorId` and `version`.
   - **Conflict Handling:** Because `blocks` have independent `id`s and `version`s, edits to *different* blocks merge seamlessly without overwriting each other. If two users edit the *same* `blockId` concurrently, incoming remote changes update non-focused blocks immediately and show a non-destructive merge/reload prompt for the actively focused block if `remote.version > local.baseVersion`.

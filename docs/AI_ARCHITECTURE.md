@@ -61,8 +61,8 @@ Instead of naive fixed-character slicing that splits sentences or headings arbit
 ### 3.2 Permission-Safe Hybrid Retrieval
 **Critical Security Invariant:** AI search must **never** leak private or restricted pages to workspace members who lack read access.
 
-1. The user sends a query to `POST /api/ai/chat` with their Supabase JWT.
-2. Node.js verifies the JWT, creates a **user-scoped Supabase/Postgres client** (or runs inside a transaction setting `request.jwt.claims` / `auth.uid()`), so **PostgreSQL RLS policies on `pages` and `ai_embeddings` filter candidates automatically**.
+1. The user sends a query to `POST /api/ai/chat`.
+2. Node.js authorizes the workspace context and queries PostgreSQL (`pages` and `ai_embeddings`) using parameterized tenant-scoped filters.
 3. Hybrid retrieval executes:
    - **Vector Search:** Top-K (`20`) chunks ordered by cosine distance (`embedding <=> query_embedding`) within the user's accessible pages.
    - **Keyword Search (FTS):** Top-K (`20`) matching pages/blocks via `ts_rank` on `search_vector`.

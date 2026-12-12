@@ -1,6 +1,7 @@
 import {
   Building2,
   Check,
+  HardDrive,
   Keyboard,
   Monitor,
   Moon,
@@ -8,8 +9,12 @@ import {
   Sun,
 } from 'lucide-react';
 import type {
+  ObsidianImportRequest,
+  ObsidianImportResult,
   ThemePreference,
   UpdateWorkspaceInput,
+  VaultInfo,
+  WorkspaceExportResult,
   WorkspaceSummary,
 } from '@kreotion/shared';
 import {
@@ -21,6 +26,7 @@ import {
 import { Kbd } from '@/components/ui/kbd';
 import { Separator } from '@/components/ui/separator';
 import { KreotionLogo } from '@/components/common/KreotionLogo';
+import { VaultSettingsPanel } from '@/features/workspace/components/VaultSettingsPanel';
 import { WorkspaceSettingsPanel } from '@/features/workspace/components/WorkspaceSettingsPanel';
 import { useShellStore } from '@/stores/shell.store';
 import { useThemeStore } from '@/stores/theme.store';
@@ -61,21 +67,48 @@ const SHORTCUTS = [
 
 interface SettingsDialogProps {
   activeWorkspace: WorkspaceSummary;
+  vaultInfo?: VaultInfo | null;
   isUpdatingWorkspace?: boolean;
   isDeletingWorkspace?: boolean;
+  isSwitchingVault?: boolean;
+  isImportingObsidian?: boolean;
+  isExportingMarkdown?: boolean;
   onUpdateWorkspace?: (
     workspaceId: string,
     input: UpdateWorkspaceInput,
   ) => Promise<unknown>;
   onDeleteWorkspace?: (workspaceId: string) => Promise<unknown>;
+  onSwitchVault?: (vaultPath: string) => Promise<VaultInfo>;
+  onImportObsidian?: (input: ObsidianImportRequest) => Promise<ObsidianImportResult>;
+  onExportMarkdown?: (
+    workspaceId: string,
+    targetPath: string,
+  ) => Promise<WorkspaceExportResult>;
 }
 
 export function SettingsDialog({
   activeWorkspace,
+  vaultInfo = null,
   isUpdatingWorkspace = false,
   isDeletingWorkspace = false,
+  isSwitchingVault = false,
+  isImportingObsidian = false,
+  isExportingMarkdown = false,
   onUpdateWorkspace = async () => Promise.resolve(),
   onDeleteWorkspace = async () => Promise.resolve(),
+  onSwitchVault = async (vaultPath) =>
+    Promise.resolve({
+      vaultRoot: vaultPath,
+      configPath: '',
+      indexDbPath: '',
+      activeWorkspaceId: null,
+      workspaceCount: 0,
+      warnings: [],
+    }),
+  onImportObsidian = async () =>
+    Promise.reject(new Error('Vault service unavailable')),
+  onExportMarkdown = async () =>
+    Promise.reject(new Error('Vault service unavailable')),
 }: SettingsDialogProps) {
   const settingsOpen = useShellStore((s) => s.settingsOpen);
   const settingsTab = useShellStore((s) => s.settingsTab);
@@ -91,6 +124,7 @@ export function SettingsDialog({
   }> = [
     { id: 'appearance', label: 'Appearance', icon: Palette },
     { id: 'workspace', label: 'Workspace', icon: Building2 },
+    { id: 'vault', label: 'Local Vault', icon: HardDrive },
     { id: 'shortcuts', label: 'Shortcuts', icon: Keyboard },
   ];
 
@@ -198,6 +232,19 @@ export function SettingsDialog({
                 onWorkspaceDeleted={() => {
                   setSettingsOpen(false);
                 }}
+              />
+            )}
+
+            {settingsTab === 'vault' && (
+              <VaultSettingsPanel
+                vaultInfo={vaultInfo}
+                activeWorkspace={activeWorkspace}
+                isSwitchingVault={isSwitchingVault}
+                isImportingObsidian={isImportingObsidian}
+                isExportingMarkdown={isExportingMarkdown}
+                onSwitchVault={onSwitchVault}
+                onImportObsidian={onImportObsidian}
+                onExportMarkdown={onExportMarkdown}
               />
             )}
 

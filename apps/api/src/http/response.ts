@@ -43,6 +43,24 @@ export function sendSuccess(
   res.end(JSON.stringify(payload));
 }
 
+export function sendBinary(
+  res: ServerResponse,
+  corsOrigin: string,
+  buffer: Buffer,
+  mimeType: string,
+  fileName: string,
+): void {
+  applyCorsHeaders(res, corsOrigin);
+  const safeDispositionName = fileName.replace(/["\r\n]/g, '_');
+  res.writeHead(200, {
+    'Content-Type': mimeType,
+    'Content-Length': String(buffer.byteLength),
+    'Content-Disposition': `inline; filename="${safeDispositionName}"`,
+    'Cache-Control': 'private, max-age=300',
+  });
+  res.end(buffer);
+}
+
 export function sendError(
   res: ServerResponse,
   corsOrigin: string,
@@ -78,27 +96,36 @@ export function sendError(
   res.end(JSON.stringify(payload));
 }
 
-const MAX_BODY_BYTES = 64 * 1024;
+const MAX_JSON_BODY_BYTES = 2 * 1024 * 1024;
+const MAX_BINARY_BODY_BYTES = 55 * 1024 * 1024;
 
-export async function readJsonBody(req: IncomingMessage): Promise<unknown> {
+export async function readBinaryBody(
+  req: IncomingMessage,
+  maxBytes = MAX_BINARY_BODY_BYTES,
+): Promise<Buffer> {
   const chunks: Buffer[] = [];
   let totalBytes = 0;
 
   for await (const chunk of req) {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
     totalBytes += buf.length;
-    if (totalBytes > MAX_BODY_BYTES) {
+    if (totalBytes > maxBytes) {
       throw new ApiHttpError(413, 'VALIDATION_ERROR', 'Request payload too large');
     }
     chunks.push(buf);
   }
 
-  const raw = Buffer.concat(chunks).toString('utf-8').trim();
+  return Buffer.concat(chunks);
+}
+
+export async function readJsonBody(req: IncomingMessage): Promise<unknown> {
+  const buffer = await readBinaryBody(req, MAX_JSON_BODY_BYTES);
+  const raw = buffer.toString('utf-8').trim();
   if (!raw) return {};
 
   try {
     return JSON.parse(raw) as unknown;
   } catch {
-    throw new ApiHttpError(400, 'VALIDATION_ERROR', 'Malformed JSON body');
+    throw new ApiHttpError(400, 'VALIDATION_ERROR', 'Invalid JSON request body');
   }
 }

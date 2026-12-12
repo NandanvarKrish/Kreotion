@@ -1,7 +1,7 @@
 # KREOTION — Database Schema Architecture
 
 > **Status:** Phase 00 Baseline  
-> **Database Engine:** PostgreSQL 15+ (Supabase) with `pgvector`, `pg_trgm`, `pgcrypto`  
+> **Database Engine:** PostgreSQL 15+ (`pgvector`, `pg_trgm`, `pgcrypto`) — replacement database connection pending
 > **Last Updated:** 2026-12-05
 
 ---
@@ -195,7 +195,7 @@ Granular content units inside any `page`.
   - `(workspace_id, page_id)`
 
 #### `page_media`
-Tracks files uploaded to the private `workspace-assets` Supabase Storage bucket.
+Tracks uploaded media files stored in the configured object storage bucket.
 - `id` `UUID PRIMARY KEY DEFAULT gen_random_uuid()`
 - `workspace_id` `UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE`
 - `page_id` `UUID NOT NULL REFERENCES pages(id) ON DELETE CASCADE`
@@ -418,7 +418,7 @@ Immutable security & governance log.
 
 ## 4. Migration Conventions
 
-- All schema changes live in `supabase/migrations/<YYYYMMDDHHMMSS>_<descriptive_name>.sql`.
+- All future schema migrations will live in a clean database migrations directory (`migrations/<YYYYMMDDHHMMSS>_<descriptive_name>.sql`) once the replacement database is connected.
 - Every migration creating a workspace-scoped table **must** enable RLS (`ALTER TABLE ... ENABLE ROW LEVEL SECURITY;`) in the **same** migration file.
 - Triggers handle `updated_at` timestamps, `pages.ancestor_ids` maintenance, `search_vector` updates, and `ai_jobs` enqueueing on content changes.
 - Destructive schema changes follow expand-and-contract across releases.

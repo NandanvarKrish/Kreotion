@@ -45,19 +45,6 @@ import {
 } from '@/features/editor/extensions/NavigationBlocksExtension';
 import { ToggleBlockExtension } from '@/features/editor/extensions/ToggleBlockExtension';
 
-vi.mock('@/lib/supabase', () => ({
-  isSupabaseConfigured: true,
-  getSupabaseClient: () => ({
-    channel: () => ({
-      on: function () {
-        return this;
-      },
-      subscribe: () => ({}),
-    }),
-    removeChannel: () => Promise.resolve(),
-  }),
-}));
-
 const WORKSPACE_ID = '11111111-1111-4111-8111-111111111111';
 const PAGE_ID = '22222222-2222-4222-8222-222222222222';
 const USER_ID = '33333333-3333-4333-8333-333333333333';
@@ -263,7 +250,7 @@ describe('Phase 04 Persistence, Autosave, Conflicts & Permissions', () => {
     vi.restoreAllMocks();
   });
 
-  it('hydrates blocks from Supabase PostgreSQL and displays Read-only badge for guests', async () => {
+  it('hydrates blocks from document loader and displays Read-only badge when non-editable', async () => {
     const block: BlockRecord = {
       id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1',
       workspaceId: WORKSPACE_ID,

@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   ArrowRight,
   CornerDownLeft,
@@ -9,6 +10,7 @@ import {
   Settings,
 } from 'lucide-react';
 import type { PageNode, PageVisibility, WorkspaceSummary } from '@kreotion/shared';
+import { searchWorkspacePages } from '@/features/navigation/services/pages.service';
 import {
   Dialog,
   DialogContent,
@@ -67,24 +69,46 @@ export function SearchCommandDialog({
     }
   }, [searchOpen]);
 
-  const items = React.useMemo<SearchResultItem[]>(() => {
-    const q = query.trim().toLowerCase();
+  const trimmedQuery = query.trim();
+  const ftsQuery = useQuery({
+    queryKey: ['search', activeWorkspace.id, trimmedQuery],
+    queryFn: () => searchWorkspacePages(activeWorkspace.id, trimmedQuery),
+    enabled: searchOpen && trimmedQuery.length > 0,
+    retry: false,
+  });
 
-    const matchingPages = recentPages
-      .filter((page) => (!q ? true : page.title.toLowerCase().includes(q)))
-      .slice(0, 8)
-      .map<SearchResultItem>((page) => ({
-        id: `page-${page.id}`,
-        kind: 'page',
-        title: page.title,
-        subtitle: `Edited ${formatRelativeTime(page.updatedAt)} · ${page.lastEditedByName}`,
-        icon: <PageIcon icon={page.icon} className="h-4 w-4 text-muted-foreground" />,
-        badge: page.visibility === 'shared' ? 'Shared' : 'Workspace',
-        onSelect: () => {
-          navigate({ kind: 'page', pageId: page.id });
-          setSearchOpen(false);
-        },
-      }));
+  const items = React.useMemo<SearchResultItem[]>(() => {
+    const q = trimmedQuery.toLowerCase();
+
+    const remoteHits = ftsQuery.data;
+    const matchingPages: SearchResultItem[] = remoteHits
+      ? remoteHits.slice(0, 8).map((hit) => ({
+          id: `page-${hit.pageId}`,
+          kind: 'page',
+          title: hit.title,
+          subtitle: hit.snippet || `Edited ${formatRelativeTime(hit.updatedAt)}`,
+          icon: <PageIcon icon={null} className="h-4 w-4 text-muted-foreground" />,
+          badge: hit.visibility === 'shared' ? 'Shared' : 'Workspace',
+          onSelect: () => {
+            navigate({ kind: 'page', pageId: hit.pageId });
+            setSearchOpen(false);
+          },
+        }))
+      : recentPages
+          .filter((page) => (!q ? true : page.title.toLowerCase().includes(q)))
+          .slice(0, 8)
+          .map<SearchResultItem>((page) => ({
+            id: `page-${page.id}`,
+            kind: 'page',
+            title: page.title,
+            subtitle: `Edited ${formatRelativeTime(page.updatedAt)} · ${page.lastEditedByName}`,
+            icon: <PageIcon icon={page.icon} className="h-4 w-4 text-muted-foreground" />,
+            badge: page.visibility === 'shared' ? 'Shared' : 'Workspace',
+            onSelect: () => {
+              navigate({ kind: 'page', pageId: page.id });
+              setSearchOpen(false);
+            },
+          }));
 
     const allActions: SearchResultItem[] = [
       {
@@ -142,8 +166,9 @@ export function SearchCommandDialog({
 
     return [...matchingPages, ...quickActions];
   }, [
+    ftsQuery.data,
     recentPages,
-    query,
+    trimmedQuery,
     activeWorkspace.name,
     navigate,
     setSearchOpen,
@@ -255,7 +280,7 @@ export function SearchCommandDialog({
               <CornerDownLeft className="h-3 w-3" /> Open
             </span>
           </div>
-          <span>Live PostgreSQL page search</span>
+          <span>Local SQLite FTS5 search</span>
         </div>
       </DialogContent>
     </Dialog>

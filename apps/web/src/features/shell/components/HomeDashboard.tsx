@@ -163,7 +163,7 @@ export function HomeDashboard({
           <EmptyState
             icon={<FilePlus2 className="h-4 w-4" />}
             title="No pages in this workspace yet"
-            description="Create your first page in Supabase PostgreSQL to begin organizing your workspace."
+            description="Create your first page to begin organizing your workspace."
             action={
               <Button
                 size="sm"

@@ -213,7 +213,7 @@ export const SLASH_COMMAND_ITEMS: SlashCommandItem[] = [
   {
     id: 'image',
     title: 'Image',
-    description: 'Upload image to Supabase Storage',
+    description: 'Upload and embed an image file',
     category: 'Media & Embeds',
     keywords: ['image', 'photo', 'picture'],
     icon: Image,

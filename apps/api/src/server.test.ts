@@ -1,17 +1,25 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { Readable } from 'node:stream';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { describe, expect, it, vi } from 'vitest';
-import type { SupabaseClient } from '@supabase/supabase-js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ApiEnv } from './config/env.js';
-import { createApiHandler } from './server.js';
+import { createApiHandler, VaultManager } from './server.js';
 
-const TEST_ENV: ApiEnv = {
-  NODE_ENV: 'test',
-  PORT: 4000,
-  CORS_ORIGIN: 'http://localhost:5173',
-  SUPABASE_URL: 'https://example.supabase.co',
-  SUPABASE_ANON_KEY: 'test-anon-key',
-};
+const tempDirs: string[] = [];
+
+async function makeTempDir(): Promise<string> {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'kreotion-api-test-'));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(async () => {
+  await Promise.all(
+    tempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })),
+  );
+});
 
 function invokeHandler(
   handler: ReturnType<typeof createApiHandler>,
@@ -33,15 +41,18 @@ function invokeHandler(
     }) as unknown as IncomingMessage;
 
     let statusCode = 200;
-    let rawResponse = '';
+    const chunks: Buffer[] = [];
     const res = {
       setHeader: vi.fn(),
       writeHead: (code: number) => {
         statusCode = code;
         return res;
       },
-      end: (chunk?: string) => {
-        rawResponse += chunk ?? '';
+      end: (chunk?: string | Buffer) => {
+        if (chunk) {
+          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, 'utf-8'));
+        }
+        const rawResponse = Buffer.concat(chunks).toString('utf-8');
         resolve({
           statusCode,
           body: rawResponse ? (JSON.parse(rawResponse) as unknown) : null,
@@ -53,89 +64,89 @@ function invokeHandler(
   });
 }
 
-function createMockSupabase(): SupabaseClient {
-  const orderMock = vi.fn().mockResolvedValue({
-    data: [
-      {
-        id: '11111111-1111-4111-8111-111111111111',
-        name: 'Kreotion Workspace',
-        description: 'Open workspace',
-        slug: 'kreotion-workspace-abc123',
-        icon: 'K',
-        created_at: '2026-12-08T00:00:00.000Z',
-        updated_at: '2026-12-08T00:00:00.000Z',
-      },
-    ],
-    error: null,
-  });
+describe('KREOTION Local Vault HTTP API', () => {
+  it('initializes local vault, serves /health, and performs workspace/page/block CRUD', async () => {
+    const vaultDir = await makeTempDir();
+    const env: ApiEnv = {
+      NODE_ENV: 'test',
+      PORT: 4000,
+      CORS_ORIGIN: 'http://localhost:5173',
+      KREOTION_VAULT_PATH: vaultDir,
+    };
+    const manager = new VaultManager(vaultDir, null);
+    const handler = createApiHandler(env, manager);
 
-  return {
-    from: vi.fn().mockReturnValue({
-      select: () => ({
-        eq: () => ({
-          order: orderMock,
-        }),
-      }),
-    }),
-    rpc: vi.fn().mockImplementation((fnName: string, params: Record<string, unknown>) => {
-      if (fnName === 'create_open_workspace') {
-        return Promise.resolve({
-          data: {
-            id: '22222222-2222-4222-8222-222222222222',
-            name: params['p_name'],
-            description: params['p_description'],
-            slug: 'new-space-123456',
-            icon: params['p_icon'],
-            is_workspace_open: true,
+    const health = await invokeHandler(handler, { method: 'GET', url: '/health' });
+    expect(health.statusCode).toBe(200);
+    expect((health.body as { data: { vaultRoot: string } }).data.vaultRoot).toBe(
+      path.resolve(vaultDir),
+    );
+
+    const createWs = await invokeHandler(handler, {
+      method: 'POST',
+      url: '/api/workspaces',
+      body: { name: 'Local Space', description: 'Notes', icon: 'K' },
+    });
+    expect(createWs.statusCode).toBe(201);
+    const wsId = (createWs.body as { data: { id: string } }).data.id;
+
+    const createPage = await invokeHandler(handler, {
+      method: 'POST',
+      url: `/api/workspaces/${wsId}/pages`,
+      body: { title: 'Daily Note', visibility: 'workspace' },
+    });
+    expect(createPage.statusCode).toBe(201);
+    const pageId = (createPage.body as { data: { id: string } }).data.id;
+
+    const saveBlocks = await invokeHandler(handler, {
+      method: 'POST',
+      url: `/api/pages/${pageId}/blocks/save`,
+      body: {
+        expectedDocVersion: 1,
+        upserts: [
+          {
+            id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1',
+            parentBlockId: null,
+            type: 'paragraph',
+            orderKey: 'a0',
+            content: { content: [{ type: 'text', text: 'Saved via HTTP API' }] },
+            props: {},
+            plainText: 'Saved via HTTP API',
           },
-          error: null,
-        });
-      }
-      return Promise.resolve({ data: null, error: null });
-    }),
-  } as unknown as SupabaseClient;
-}
+        ],
+        deleteIds: [],
+      },
+    });
+    expect(saveBlocks.statusCode).toBe(200);
 
-describe('KREOTION API Service (No-Login Open Workspace Mode)', () => {
-  it('returns 200 for /health', async () => {
-    const handler = createApiHandler(TEST_ENV);
-    const res = await invokeHandler(handler, { method: 'GET', url: '/health' });
-    expect(res.statusCode).toBe(200);
-    expect((res.body as { data: { status: string } }).data.status).toBe('ok');
+    const search = await invokeHandler(handler, {
+      method: 'GET',
+      url: `/api/workspaces/${wsId}/search?q=HTTP`,
+    });
+    expect(search.statusCode).toBe(200);
+    expect((search.body as { data: Array<{ pageId: string }> }).data).toHaveLength(1);
+
+    manager.close();
   });
 
-  it('lists open workspaces without requiring authentication headers', async () => {
-    const mockClient = createMockSupabase();
-    const handler = createApiHandler(TEST_ENV, () => mockClient);
+  it('returns 404 NOT_FOUND for unknown routes', async () => {
+    const vaultDir = await makeTempDir();
+    const env: ApiEnv = {
+      NODE_ENV: 'test',
+      PORT: 4000,
+      CORS_ORIGIN: 'http://localhost:5173',
+      KREOTION_VAULT_PATH: vaultDir,
+    };
+    const manager = new VaultManager(vaultDir, null);
+    const handler = createApiHandler(env, manager);
 
     const res = await invokeHandler(handler, {
       method: 'GET',
-      url: '/api/workspaces',
+      url: '/api/unknown',
     });
+    expect(res.statusCode).toBe(404);
+    expect((res.body as { error: { code: string } }).error.code).toBe('NOT_FOUND');
 
-    expect(res.statusCode).toBe(200);
-    const rows = (res.body as { data: Array<{ name: string }> }).data;
-    expect(rows[0]?.name).toBe('Kreotion Workspace');
-  });
-
-  it('validates workspace input and creates open workspace via create_open_workspace RPC', async () => {
-    const mockClient = createMockSupabase();
-    const handler = createApiHandler(TEST_ENV, () => mockClient);
-
-    const invalidRes = await invokeHandler(handler, {
-      method: 'POST',
-      url: '/api/workspaces',
-      body: { name: '   ' },
-    });
-    expect(invalidRes.statusCode).toBe(400);
-
-    const validRes = await invokeHandler(handler, {
-      method: 'POST',
-      url: '/api/workspaces',
-      body: { name: 'Product Notes', description: 'Specs & docs', icon: '📚' },
-    });
-    expect(validRes.statusCode).toBe(201);
-    const created = (validRes.body as { data: { name: string } }).data;
-    expect(created.name).toBe('Product Notes');
+    manager.close();
   });
 });

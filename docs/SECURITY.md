@@ -1,26 +1,24 @@
 # KREOTION — Security & Authorization Architecture
 
-> **Status:** No-Login Open-Workspace Mode  
+> **Status:** Backend Persistence Pending (No Auth / No BaaS Client)  
 > **Last Updated:** 2026-12-12
 
 ---
 
 ## 1. Security Philosophy
 
-KREOTION uses **defense-in-depth** tailored for its no-login, single-user open-workspace operating mode while preserving strict boundaries on legacy/private data:
-1. **Authorization at the Data Layer:** PostgreSQL Row Level Security (RLS) remains **enabled** on every table (`workspaces`, `pages`, `blocks`, `page_media`, `profiles`, `workspace_members`, `workspace_invitations`, `audit_logs`, `notifications`, `page_favorites`) and Storage bucket (`workspace-assets`).
-2. **Scoped Open-Workspace Access (`20261208000004_no_login_workspace_mode.sql`):**
-   - Frontend clients (`anon` / publishable key) have **no login or session layer** and **no access** to `profiles`, `workspace_members`, `workspace_invitations`, `audit_logs`, `notifications`, `page_favorites`, workspaces with `is_workspace_open = false`, or pages with `visibility = 'private'`.
-   - Anonymous/single-user access is strictly scoped to workspaces with `is_workspace_open = true` (created via `public.create_open_workspace`) and pages with `visibility IN ('workspace', 'shared')` (plus their `blocks`, `page_media`, and `workspace-assets` objects via `private.can_access_open_page(page_id)`).
-3. **No Secret Exposure:** `SUPABASE_SERVICE_ROLE_KEY` is never exposed to frontend code (`apps/web`).
-4. **Client & Editor Hardening:** ProseMirror schema allowlisting, URL scheme filtering, and Storage MIME/size validation.
+KREOTION enforces clean security and honesty boundaries while operating without an active login or database backend:
+1. **No Fake Persistence or Hardcoded Secrets:** Frontend service layers (`workspace.service.ts`, `pages.service.ts`, `blocks.service.ts`, `media.service.ts`) reject with `BackendNotConfiguredError` until a real replacement database/storage backend is connected. No mock data or simulated CRUD success is permitted.
+2. **No Client Secret Exposure:** No database credentials, service-role keys, or secret tokens exist in `apps/web` or environment files.
+3. **Database Authorization Model (For Replacement PostgreSQL Backend):** PostgreSQL Row Level Security (`ENABLE ROW LEVEL SECURITY`) remains the target data-layer enforcement pattern whenever a database is connected.
+4. **Client & Editor Hardening:** ProseMirror schema allowlisting, URL scheme filtering, and Media MIME/size validation.
 
 ---
 
-## 2. Operating Mode (No Authentication Layer)
+## 2. Operating Mode (No Authentication & No External BaaS)
 
-- Frontend authentication flows (login, signup, email verification, password reset, `getSession()`, `getUser()`, `onAuthStateChange`) and API JWT authentication middleware have been removed (`persistSession: false`, `autoRefreshToken: false`, `detectSessionInUrl: false`).
-- KREOTION does **not** treat anonymous access as private authentication: pages created without login use `'workspace'` or `'shared'` visibility and are stored in `is_workspace_open = true` workspaces, while `'private'` workspaces/pages and `profiles` PII remain inaccessible without privileged server access.
+- Frontend authentication flows, auth listeners, API auth middleware, and all external BaaS SDK/client/storage/realtime/migration integrations have been completely removed.
+- KREOTION opens directly into its application shell and surfaces explicit backend-unconfigured states rather than faking database reads/writes.
 
 ---
 
@@ -49,7 +47,7 @@ KREOTION uses **defense-in-depth** tailored for its no-login, single-user open-w
 
 ### Helper Functions (`SECURITY DEFINER`, `STABLE`, search_path pinned)
 
-To avoid infinite RLS recursion and keep query plans index-friendly, we define deterministic SQL helper functions in a dedicated `private` schema (not exposed via PostgREST):
+To avoid infinite RLS recursion and keep query plans index-friendly in PostgreSQL, deterministic SQL helper functions belong in a dedicated `private` schema (not exposed directly to API clients):
 
 1. `private.is_workspace_member(p_workspace_id uuid) -> boolean`
 2. `private.workspace_role(p_workspace_id uuid) -> text`

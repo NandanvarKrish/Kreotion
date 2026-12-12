@@ -57,8 +57,7 @@ export function WorkspaceEmptyOnboarding({
             Create your first workspace
           </CardTitle>
           <CardDescription>
-            Initialize a workspace persisted in Supabase PostgreSQL to organize your pages
-            and blocks.
+            Initialize a workspace to organize your pages and blocks.
           </CardDescription>
         </CardHeader>
 

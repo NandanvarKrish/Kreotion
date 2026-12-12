@@ -9,6 +9,7 @@ export type ShellRoute =
 export type SettingsTab =
   | 'appearance'
   | 'workspace'
+  | 'vault'
   | 'shortcuts';
 
 interface ShellState {
@@ -93,7 +94,6 @@ export const useShellStore = create<ShellState>()(
     {
       name: 'kreotion-shell-prefs',
       partialize: (state) => ({
-        activeWorkspaceId: state.activeWorkspaceId,
         sidebarCollapsed: state.sidebarCollapsed,
       }),
     },

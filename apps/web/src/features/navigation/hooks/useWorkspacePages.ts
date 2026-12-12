@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { PageNode, PageVisibility } from '@kreotion/shared';
-import { getSupabaseClient } from '@/lib/supabase';
 import {
   createPageRecord,
   duplicatePageRecord,
@@ -33,34 +32,8 @@ export function useWorkspacePages(workspaceId: string | null) {
       return fetchWorkspacePages(workspaceId);
     },
     enabled: Boolean(workspaceId),
+    retry: false,
   });
-
-  // Supabase Realtime sync for workspace pages
-  React.useEffect(() => {
-    if (!workspaceId) return;
-    const supabase = getSupabaseClient();
-    const channel = supabase
-      .channel(`workspace-pages:${workspaceId}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'pages',
-          filter: `workspace_id=eq.${workspaceId}`,
-        },
-        () => {
-          void queryClient.invalidateQueries({
-            queryKey: pageKeys.workspace(workspaceId),
-          });
-        },
-      )
-      .subscribe();
-
-    return () => {
-      void supabase.removeChannel(channel);
-    };
-  }, [queryClient, workspaceId]);
 
   const pages = React.useMemo(() => query.data ?? [], [query.data]);
   const activePages = React.useMemo(() => pages.filter((p) => !p.isDeleted), [pages]);

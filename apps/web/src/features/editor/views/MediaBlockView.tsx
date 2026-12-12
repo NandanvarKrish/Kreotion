@@ -59,7 +59,7 @@ export function MediaBlockView({
       return;
     }
 
-    createMediaSignedUrl(storagePath)
+    createMediaSignedUrl(storagePath, 3600, workspaceId)
       .then((url) => {
         if (active) {
           setSignedUrl(url);
@@ -69,7 +69,7 @@ export function MediaBlockView({
       .catch((err: unknown) => {
         if (active) {
           setUrlError(
-            err instanceof Error ? err.message : 'Unable to sign media URL',
+            err instanceof Error ? err.message : 'Unable to resolve attachment URL',
           );
         }
       });
@@ -77,7 +77,7 @@ export function MediaBlockView({
     return () => {
       active = false;
     };
-  }, [storagePath]);
+  }, [storagePath, workspaceId]);
 
   const handleFileSelected = async (file: File) => {
     setUploadError(null);
@@ -167,7 +167,7 @@ export function MediaBlockView({
               {isUploading ? `Uploading ${mediaKind} (${String(uploadProgress)}%)` : `Upload ${mediaKind}`}
             </p>
             <p className="text-[11px] text-muted-foreground">
-              Stored privately in Supabase Storage with signed access.
+              Stored locally inside this workspace&apos;s Attachments directory.
             </p>
           </div>
           {isUploading && (

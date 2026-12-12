@@ -2,9 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { PageNode, WorkspaceSummary } from '@kreotion/shared';
-import { App } from '@/App';
 import { AppShell } from '@/features/shell/components/AppShell';
-import { SupabaseSetupNotice } from '@/components/common/SupabaseSetupNotice';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { HomeDashboard } from '@/features/shell/components/HomeDashboard';
 import { InboxView } from '@/features/shell/components/InboxView';
@@ -38,7 +36,7 @@ const TEST_WORKSPACE: WorkspaceSummary = {
   memberCount: 1,
 };
 
-describe('KREOTION No-Login Application Shell', () => {
+describe('KREOTION Application Shell', () => {
   beforeEach(() => {
     localStorage.clear();
     document.documentElement.classList.remove('dark');
@@ -55,37 +53,55 @@ describe('KREOTION No-Login Application Shell', () => {
     });
   });
 
-  it('opens directly into workspace onboarding or main shell without login or auth gates', async () => {
-    render(<SupabaseSetupNotice />);
-    expect(screen.getByText('Supabase configuration required')).toBeInTheDocument();
+  it('displays connection guidance if vault server is unavailable and opens directly into vault workspaces when loaded', async () => {
+    const fetchVaultSpy = vi
+      .spyOn(workspaceService, 'fetchVaultInfo')
+      .mockRejectedValueOnce(new Error('Unable to reach local KREOTION vault server'))
+      .mockResolvedValue({
+        vaultRoot: '/tmp/KreotionVault',
+        configPath: '/tmp/KreotionVault/.kreotion/config.json',
+        indexDbPath: '/tmp/KreotionVault/.kreotion/index.db',
+        activeWorkspaceId: null,
+        workspaceCount: 0,
+        warnings: [],
+      });
 
     const fetchWorkspacesSpy = vi
       .spyOn(workspaceService, 'fetchOpenWorkspaces')
+      .mockRejectedValueOnce(new Error('Unable to reach local KREOTION vault server'))
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([TEST_WORKSPACE]);
     const fetchPagesSpy = vi
       .spyOn(pagesService, 'fetchWorkspacePages')
       .mockResolvedValue([]);
 
-    const firstRender = render(<App />);
+    const firstRender = renderWithProviders(<AppShell />);
+    expect(
+      await screen.findByText('Unable to load workspaces'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Unable to reach local KREOTION vault server/i),
+    ).toBeInTheDocument();
+    firstRender.unmount();
+
+    const onboardingRender = renderWithProviders(<AppShell />);
     expect(
       await screen.findByText('Create your first workspace'),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/Sign in/i)).not.toBeInTheDocument();
-    firstRender.unmount();
+    onboardingRender.unmount();
 
-    render(<App />);
+    renderWithProviders(<AppShell />);
     expect(
       await screen.findByText(/No pages in this workspace yet/i),
     ).toBeInTheDocument();
     expect(screen.getByText('Engineering')).toBeInTheDocument();
-    expect(screen.queryByText(/Sign in/i)).not.toBeInTheDocument();
 
+    fetchVaultSpy.mockRestore();
     fetchWorkspacesSpy.mockRestore();
     fetchPagesSpy.mockRestore();
   });
 
-  it('renders HomeDashboard empty state when database returns zero pages', () => {
+  it('renders HomeDashboard empty state when workspace has zero pages', () => {
     const onCreatePage = vi.fn().mockResolvedValue({});
     renderWithProviders(
       <HomeDashboard
@@ -217,23 +233,5 @@ describe('KREOTION No-Login Application Shell', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
     expect(useShellStore.getState().sidebarCollapsed).toBe(true);
-  });
-
-  it('surfaces workspace database load errors cleanly with Retry and never displays auth errors', async () => {
-    const fetchWorkspacesSpy = vi
-      .spyOn(workspaceService, 'fetchOpenWorkspaces')
-      .mockRejectedValueOnce(new Error('Database connection failed (HTTP 503)'));
-
-    renderWithProviders(<AppShell />);
-
-    expect(
-      await screen.findByText('Unable to load workspaces'),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText('Database connection failed (HTTP 503)'),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/Unable to verify session/i)).not.toBeInTheDocument();
-
-    fetchWorkspacesSpy.mockRestore();
   });
 });
