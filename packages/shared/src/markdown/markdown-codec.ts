@@ -719,7 +719,7 @@ export function parseMarkdownToBlocks(markdownBody: string): ParsedMarkdownBlock
     if (mdImageMatch) {
       const alt = mdImageMatch[1] ?? '';
       const rawSrc = mdImageMatch[2] ?? '';
-      const normalizedPath = rawSrc.replace(/^\.\.\//, '');
+      const normalizedPath = rawSrc.replace(/^(?:\.\.\/)+/, '').replace(/^\.\//, '');
       const fileName = normalizedPath.split('/').pop() || alt || 'image';
       blocks.push({
         type: 'mediaBlock',
@@ -744,7 +744,7 @@ export function parseMarkdownToBlocks(markdownBody: string): ParsedMarkdownBlock
     ) {
       const label = mdAttachmentLinkMatch[1] ?? '';
       const rawSrc = mdAttachmentLinkMatch[2] ?? '';
-      const normalizedPath = rawSrc.replace(/^\.\.\//, '');
+      const normalizedPath = rawSrc.replace(/^(?:\.\.\/)+/, '').replace(/^\.\//, '');
       const fileName = normalizedPath.split('/').pop() || label || 'attachment';
       blocks.push({
         type: 'mediaBlock',
