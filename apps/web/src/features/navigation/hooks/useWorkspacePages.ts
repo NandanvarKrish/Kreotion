@@ -105,6 +105,7 @@ export function useWorkspacePages(workspaceId: string | null) {
       void queryClient.invalidateQueries({ queryKey: pageKeys.workspace(workspaceId) });
       void queryClient.invalidateQueries({ queryKey: tagKeys.workspace(workspaceId) });
       void queryClient.invalidateQueries({ queryKey: recentKeys.workspace(workspaceId) });
+      void queryClient.invalidateQueries({ queryKey: ['tasks', workspaceId] });
     }
   }, [queryClient, workspaceId]);
 

@@ -116,8 +116,13 @@ export function TasksView({
   const [submitting, setSubmitting] = React.useState(false);
 
   // Detail & Delete Confirmation dialogs
-  const [detailTask, setDetailTask] = React.useState<WorkspaceTask | null>(null);
+  const [detailTaskId, setDetailTaskId] = React.useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = React.useState<WorkspaceTask | null>(null);
+
+  const detailTask = React.useMemo(
+    () => (detailTaskId ? (tasks.find((t) => t.id === detailTaskId) ?? null) : null),
+    [detailTaskId, tasks],
+  );
 
   const openCreateDialog = React.useCallback(() => {
     setEditingTask(null);
@@ -185,8 +190,8 @@ export function TasksView({
     setSubmitting(true);
     try {
       await onDeleteTask(deleteTarget.id);
-      if (detailTask?.id === deleteTarget.id) {
-        setDetailTask(null);
+      if (detailTaskId === deleteTarget.id) {
+        setDetailTaskId(null);
       }
       setDeleteTarget(null);
     } finally {
@@ -228,17 +233,25 @@ export function TasksView({
       if (tasksTab === 'all' && a.completed !== b.completed) {
         return a.completed ? 1 : -1;
       }
-      if (sortBy === 'dueDate' || tasksTab === 'upcoming' || tasksTab === 'today') {
+      if (sortBy === 'dueDate') {
         if (a.dueDate && b.dueDate && a.dueDate !== b.dueDate) {
           return a.dueDate.localeCompare(b.dueDate);
         }
         if (a.dueDate && !b.dueDate) return -1;
         if (!a.dueDate && b.dueDate) return 1;
+        if (PRIORITY_RANK[a.priority] !== PRIORITY_RANK[b.priority]) {
+          return PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority];
+        }
       }
       if (sortBy === 'priority') {
         if (PRIORITY_RANK[a.priority] !== PRIORITY_RANK[b.priority]) {
           return PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority];
         }
+        if (a.dueDate && b.dueDate && a.dueDate !== b.dueDate) {
+          return a.dueDate.localeCompare(b.dueDate);
+        }
+        if (a.dueDate && !b.dueDate) return -1;
+        if (!a.dueDate && b.dueDate) return 1;
       }
       if (sortBy === 'title') {
         return a.title.localeCompare(b.title);
@@ -448,7 +461,7 @@ export function TasksView({
                       <button
                         type="button"
                         onClick={() => {
-                          setDetailTask(task);
+                          setDetailTaskId(task.id);
                         }}
                         className={cn(
                           'block truncate text-left text-[13px] font-medium text-foreground hover:underline',
@@ -692,7 +705,7 @@ export function TasksView({
       <Dialog
         open={Boolean(detailTask)}
         onOpenChange={(open) => {
-          if (!open) setDetailTask(null);
+          if (!open) setDetailTaskId(null);
         }}
       >
         <DialogContent className="max-w-md">
@@ -739,7 +752,7 @@ export function TasksView({
                     onClick={() => {
                       if (detailTask.pageId) {
                         navigate({ kind: 'page', pageId: detailTask.pageId });
-                        setDetailTask(null);
+                        setDetailTaskId(null);
                       }
                     }}
                     className="inline-flex items-center gap-1.5 text-xs font-medium text-accent hover:underline"
@@ -760,8 +773,27 @@ export function TasksView({
                   type="button"
                   variant="outline"
                   onClick={() => {
+                    void onToggleTask(detailTask);
+                  }}
+                >
+                  {detailTask.completed ? (
+                    <>
+                      <Square className="h-3.5 w-3.5" />
+                      Reopen
+                    </>
+                  ) : (
+                    <>
+                      <CheckSquare className="h-3.5 w-3.5" />
+                      Mark complete
+                    </>
+                  )}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
                     const target = detailTask;
-                    setDetailTask(null);
+                    setDetailTaskId(null);
                     openEditDialog(target);
                   }}
                 >

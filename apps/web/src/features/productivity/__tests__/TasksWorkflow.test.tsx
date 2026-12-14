@@ -278,4 +278,42 @@ describe('Simple Task Manager Views, CRUD & Dashboard Integration', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Complete "Today checklist task"' }));
     expect(onToggleTask).toHaveBeenCalledWith(TASKS[1]);
   });
+
+  it('honors sort selection on Upcoming/Today tabs and allows toggling completion from Task Details dialog', () => {
+    const onToggleTask = vi.fn().mockResolvedValue(TASKS);
+
+    renderWithProviders(
+      <TasksView
+        activeWorkspace={WS}
+        activePages={[PAGE_SPEC]}
+        tasks={TASKS}
+        todayTasks={todayTasks}
+        upcomingTasks={upcomingTasks}
+        completedTasks={completedTasks}
+        isLoading={false}
+        error={null}
+        onRetry={vi.fn()}
+        onCreateTask={vi.fn()}
+        onUpdateTask={vi.fn()}
+        onToggleTask={onToggleTask}
+        onDeleteTask={vi.fn()}
+      />,
+    );
+
+    // Switch to Upcoming tab and sort by Title (A-Z): "Later cleanup" comes before "Upcoming release"
+    fireEvent.click(screen.getByRole('tab', { name: /Upcoming/i }));
+    fireEvent.change(screen.getByLabelText('Sort tasks'), {
+      target: { value: 'title' },
+    });
+    const buttons = screen
+      .getAllByRole('button')
+      .map((btn) => btn.textContent.trim())
+      .filter((t) => t === 'Later cleanup' || t === 'Upcoming release');
+    expect(buttons).toEqual(['Later cleanup', 'Upcoming release']);
+
+    // Open details and toggle completion directly from dialog
+    fireEvent.click(screen.getByText('Later cleanup'));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Mark complete' }));
+    expect(onToggleTask).toHaveBeenCalledWith(TASKS[3]);
+  });
 });

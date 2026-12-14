@@ -156,6 +156,7 @@ export function usePageBlocks(pageId: string) {
         setRemoteUpdateAvailable(false);
         void queryClient.invalidateQueries({ queryKey: editorKeys.document(pageId) });
         void queryClient.invalidateQueries({ queryKey: ['search'] });
+        void queryClient.invalidateQueries({ queryKey: ['tasks'] });
         return true;
       } catch (err) {
         if (err instanceof SaveConflictError) {

@@ -1594,6 +1594,7 @@ export class KreotionVaultService {
     await fs.rm(absFile, { force: true });
     await fs.rm(subDirAbs, { recursive: true, force: true });
     await this.syncRecentActivityMetadataFile();
+    await this.persistWorkspaceTasksFiles(existing.workspace_id);
   }
 
   private async rebuildSearchIndexOnly(): Promise<SearchIndexRebuildResult> {
@@ -3412,6 +3413,9 @@ export class KreotionVaultService {
     }
 
     const page = this.getPageRowOrThrow(blockRow.page_id);
+    if (page.is_deleted === 1) {
+      throw new VaultNotFoundError('Associated page is in Trash');
+    }
 
     // Update Markdown block content on disk if title or completed changed
     if (input.title !== undefined || input.completed !== undefined) {
@@ -3604,9 +3608,83 @@ export class KreotionVaultService {
       });
     }
 
-    this.sqlite.db
-      .prepare('DELETE FROM markdown_task_meta WHERE task_key = ? AND workspace_id = ?')
-      .run(taskId, workspaceId);
+    const parentPrefix = itemPath.slice(0, -1);
+    const metaRowsForBlock = this.sqlite.db
+      .prepare(
+        `SELECT task_key, page_id, description, priority, due_date, created_at, updated_at
+         FROM markdown_task_meta
+         WHERE workspace_id = ? AND task_key LIKE ?`,
+      )
+      .all(workspaceId, `${blockId}:%`) as unknown as Array<{
+      task_key: string;
+      page_id: string;
+      description: string;
+      priority: string;
+      due_date: string | null;
+      created_at: string;
+      updated_at: string;
+    }>;
+
+    const shiftedRows: Array<{
+      nextKey: string;
+      row: (typeof metaRowsForBlock)[number];
+    }> = [];
+
+    for (const row of metaRowsForBlock) {
+      const keyPath = (row.task_key.split(':')[1] ?? '')
+        .split('.')
+        .map((n) => Number(n));
+      if (keyPath.length <= parentPrefix.length) continue;
+
+      const sameParent = parentPrefix.every((seg, idx) => keyPath[idx] === seg);
+      if (!sameParent) continue;
+
+      const siblingIdx = keyPath[parentPrefix.length];
+      if (siblingIdx === undefined) continue;
+
+      if (siblingIdx > targetIdx) {
+        const nextPath = [...keyPath];
+        nextPath[parentPrefix.length] = siblingIdx - 1;
+        shiftedRows.push({
+          nextKey: `${blockId}:${nextPath.join('.')}`,
+          row,
+        });
+      }
+    }
+
+    this.sqlite.runTransaction(() => {
+      this.sqlite.db
+        .prepare(
+          `DELETE FROM markdown_task_meta
+           WHERE workspace_id = ? AND (task_key = ? OR task_key LIKE ?)`,
+        )
+        .run(workspaceId, taskId, `${taskId}.%`);
+
+      for (const { row } of shiftedRows) {
+        this.sqlite.db
+          .prepare('DELETE FROM markdown_task_meta WHERE task_key = ? AND workspace_id = ?')
+          .run(row.task_key, workspaceId);
+      }
+
+      const insertMeta = this.sqlite.db.prepare(
+        `INSERT INTO markdown_task_meta (
+           task_key, workspace_id, page_id, description, priority, due_date, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const { nextKey, row } of shiftedRows) {
+        insertMeta.run(
+          nextKey,
+          workspaceId,
+          row.page_id,
+          row.description,
+          row.priority,
+          row.due_date,
+          row.created_at,
+          row.updated_at,
+        );
+      }
+    });
+
     await this.persistWorkspaceTasksFiles(workspaceId);
 
     return this.listWorkspaceTasks(workspaceId);

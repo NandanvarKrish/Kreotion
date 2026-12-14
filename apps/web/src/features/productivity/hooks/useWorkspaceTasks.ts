@@ -107,7 +107,7 @@ export function useWorkspaceTasks(workspaceId: string | null) {
       if (!workspaceId) return;
       queryClient.setQueryData(taskKeys.workspace(workspaceId), updated);
       void queryClient.invalidateQueries({ queryKey: pageKeys.workspace(workspaceId) });
-      void queryClient.invalidateQueries({ queryKey: ['editor'] });
+      void queryClient.invalidateQueries({ queryKey: ['page-document'] });
     },
     [queryClient, workspaceId],
   );

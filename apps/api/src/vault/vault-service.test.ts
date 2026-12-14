@@ -748,4 +748,94 @@ describe('Local-First Vault Storage Engine (Markdown + YAML + SQLite)', () => {
     }
     service.close();
   });
+
+  it('preserves task links across page moves, shifts sibling Markdown task metadata on deletion, and clears deleted page links on permanent delete + restart', async () => {
+    const vaultRoot = await makeTempDir('kreotion-tasks-edge-');
+    let service = await KreotionVaultService.open(vaultRoot);
+    const ws = await service.createWorkspace({ name: 'EdgeWS', description: '' });
+    const folderPage = await service.createPage(ws.id, { title: 'Projects' });
+    const childPage = await service.createPage(ws.id, { title: 'Launch Plan' });
+
+    await service.createWorkspaceTask(ws.id, {
+      title: 'Linked standalone task',
+      priority: 'high',
+      dueDate: '2026-12-22',
+      pageId: childPage.id,
+    });
+
+    await service.savePageBlocks(childPage.id, {
+      expectedDocVersion: 1,
+      deleteIds: [],
+      upserts: [
+        {
+          id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1',
+          parentBlockId: null,
+          type: 'taskList',
+          orderKey: 'V',
+          content: {
+            type: 'taskList',
+            content: [
+              {
+                type: 'taskItem',
+                attrs: { checked: false },
+                content: [{ type: 'paragraph', content: [{ type: 'text', text: 'First item' }] }],
+              },
+              {
+                type: 'taskItem',
+                attrs: { checked: false },
+                content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Second item' }] }],
+              },
+            ],
+          },
+          props: {},
+          plainText: 'First item\nSecond item',
+        },
+      ],
+    });
+
+    // Attach metadata to the second Markdown item
+    let tasks = service.listWorkspaceTasks(ws.id);
+    const firstMd = tasks.find((t) => t.title === 'First item');
+    const secondMd = tasks.find((t) => t.title === 'Second item');
+    expect(firstMd).toBeDefined();
+    expect(secondMd).toBeDefined();
+
+    if (secondMd) {
+      await service.updateWorkspaceTask(ws.id, secondMd.id, {
+        priority: 'high',
+        dueDate: '2026-12-28',
+        description: 'Must stay attached after sibling delete',
+      });
+    }
+
+    // Move associated page under folderPage -> task associations & Markdown tasks stay intact
+    await service.updatePage(childPage.id, { parentId: folderPage.id });
+    tasks = service.listWorkspaceTasks(ws.id);
+    const movedStandalone = tasks.find((t) => t.source === 'standalone');
+    expect(movedStandalone?.pageId).toBe(childPage.id);
+    expect(movedStandalone?.pageTitle).toBe('Launch Plan');
+
+    // Delete first Markdown item -> second item shifts to index 0 and retains its metadata
+    if (firstMd) {
+      tasks = await service.deleteWorkspaceTask(ws.id, firstMd.id);
+    }
+    const remainingMd = tasks.find((t) => t.source === 'markdown');
+    expect(remainingMd?.title).toBe('Second item');
+    expect(remainingMd?.priority).toBe('high');
+    expect(remainingMd?.dueDate).toBe('2026-12-28');
+    expect(remainingMd?.description).toBe('Must stay attached after sibling delete');
+
+    // Permanently delete associated page -> standalone task survives with null pageId across restart
+    await service.deletePage(childPage.id);
+    service.close();
+    await fs.rm(path.join(vaultRoot, '.kreotion', 'index.db'), { force: true });
+    service = await KreotionVaultService.open(vaultRoot);
+
+    const afterRestart = service.listWorkspaceTasks(ws.id);
+    expect(afterRestart).toHaveLength(1);
+    expect(afterRestart[0]?.title).toBe('Linked standalone task');
+    expect(afterRestart[0]?.pageId).toBeNull();
+    expect(afterRestart[0]?.pageTitle).toBeNull();
+    service.close();
+  });
 });

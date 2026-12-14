@@ -12,6 +12,7 @@
     "dev:web": "npm run dev --workspace=@kreotion/web",
     "dev:api": "npm run dev --workspace=@kreotion/api",
     "build": "npm run build --workspace=@kreotion/shared && npm run build --workspace=@kreotion/api && npm run build --workspace=@kreotion/web",
+    "start": "node scripts/start.mjs",
     "typecheck": "npm run typecheck --workspace=@kreotion/shared && npm run typecheck --workspace=@kreotion/api && npm run typecheck --workspace=@kreotion/web",
     "lint": "eslint .",
     "test": "npm run test --workspace=@kreotion/shared && npm run test --workspace=@kreotion/api && npm run test --workspace=@kreotion/web"
