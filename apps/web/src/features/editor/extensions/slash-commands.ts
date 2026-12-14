@@ -99,9 +99,9 @@ export const SLASH_COMMAND_ITEMS: SlashCommandItem[] = [
   {
     id: 'callout',
     title: 'Callout',
-    description: 'Highlighted info or warning box',
+    description: 'Highlighted info, note, tip, warning, or important box',
     category: 'Text',
-    keywords: ['callout', 'alert', 'note', 'box'],
+    keywords: ['callout', 'alert', 'note', 'tip', 'warning', 'important', 'info', 'box'],
     icon: Lightbulb,
     execute: ({ editor, range }) => {
       editor
@@ -110,7 +110,7 @@ export const SLASH_COMMAND_ITEMS: SlashCommandItem[] = [
         .deleteRange(range)
         .insertContent({
           type: 'calloutBlock',
-          attrs: { emoji: '💡', tone: 'info' },
+          attrs: { emoji: 'ℹ️', tone: 'info' },
           content: [{ type: 'paragraph' }],
         })
         .run();
@@ -151,10 +151,10 @@ export const SLASH_COMMAND_ITEMS: SlashCommandItem[] = [
   },
   {
     id: 'task-list',
-    title: 'To-do list',
-    description: 'Interactive checkboxes',
+    title: 'Checklist',
+    description: 'Interactive to-do checkboxes',
     category: 'Lists & Structure',
-    keywords: ['todo', 'task', 'checkbox'],
+    keywords: ['todo', 'checklist', 'task', 'checkbox'],
     icon: CheckSquare,
     execute: ({ editor, range }) => {
       editor.chain().focus().deleteRange(range).toggleTaskList().run();
@@ -183,12 +183,38 @@ export const SLASH_COMMAND_ITEMS: SlashCommandItem[] = [
   {
     id: 'code-block',
     title: 'Code block',
-    description: 'Syntax-highlighted code snippet',
+    description: 'Fenced code with syntax highlighting & language selector',
     category: 'Code & Math',
-    keywords: ['code', 'snippet', 'pre'],
+    keywords: ['code', 'snippet', 'pre', 'fenced', 'python', 'javascript', 'typescript'],
     icon: Code2,
     execute: ({ editor, range }) => {
-      editor.chain().focus().deleteRange(range).toggleCodeBlock().run();
+      editor
+        .chain()
+        .focus()
+        .deleteRange(range)
+        .toggleCodeBlock({ language: 'plaintext' })
+        .run();
+    },
+  },
+  {
+    id: 'inline-code',
+    title: 'Inline code',
+    description: 'Insert inline monospace code span',
+    category: 'Code & Math',
+    keywords: ['inline', 'code', 'monospace', 'backtick'],
+    icon: Code2,
+    execute: ({ editor, range }) => {
+      editor
+        .chain()
+        .focus()
+        .deleteRange(range)
+        .setCode()
+        .insertContent('code')
+        .setTextSelection({
+          from: range.from,
+          to: range.from + 4,
+        })
+        .run();
     },
   },
   {

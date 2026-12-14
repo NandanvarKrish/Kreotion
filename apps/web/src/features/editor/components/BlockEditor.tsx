@@ -135,6 +135,7 @@ export function BlockEditor(props: BlockEditorProps) {
         editable={editable}
         members={members}
         pages={pages}
+        onNavigatePage={onNavigatePage}
         blockSync={blockSync}
       />
     </EditorRuntimeContext.Provider>
@@ -146,6 +147,7 @@ interface BlockEditorCanvasProps {
   editable: boolean;
   members: WorkspaceMember[];
   pages: PageNode[];
+  onNavigatePage: (pageId: string) => void;
   blockSync: ReturnType<typeof usePageBlocks>;
 }
 
@@ -154,10 +156,15 @@ function BlockEditorCanvas({
   editable,
   members,
   pages,
+  onNavigatePage,
   blockSync,
 }: BlockEditorCanvasProps) {
   const containerRef = React.useRef<HTMLDivElement | null>(null);
   const mentionCandidatesRef = React.useRef<MentionCandidate[]>([]);
+  const pagesRef = React.useRef(pages);
+  pagesRef.current = pages;
+  const onNavigatePageRef = React.useRef(onNavigatePage);
+  onNavigatePageRef.current = onNavigatePage;
 
   React.useEffect(() => {
     const memberItems: MentionCandidate[] = members.map((m) => ({
@@ -189,6 +196,16 @@ function BlockEditorCanvas({
         Link.configure({
           openOnClick: false,
           autolink: true,
+          protocols: ['kreotion'],
+          isAllowedUri: (url, ctx) => {
+            if (
+              url.startsWith('kreotion://') ||
+              (!/^https?:\/\//i.test(url) && /\.md(#.*)?$/i.test(url))
+            ) {
+              return true;
+            }
+            return ctx.defaultValidate(url);
+          },
           HTMLAttributes: {
             rel: 'noopener noreferrer',
             target: '_blank',
@@ -211,7 +228,34 @@ function BlockEditorCanvas({
           addNodeView() {
             return ReactNodeViewRenderer(CodeBlockView);
           },
-        }).configure({ lowlight }),
+          addKeyboardShortcuts() {
+            const parentShortcuts = this.parent?.() ?? {};
+            return {
+              ...parentShortcuts,
+              Enter: ({ editor: ed }) => {
+                const { state } = ed;
+                const { selection } = state;
+                const { $from } = selection;
+                if ($from.parent.type.name !== this.name) return false;
+                if ($from.parent.textContent.endsWith('\n\n') && $from.parentOffset === $from.parent.content.size) {
+                  return parentShortcuts['Enter'] ? parentShortcuts['Enter']({ editor: ed }) : false;
+                }
+                const offsetInNode = $from.parentOffset;
+                const textBeforeCursor = $from.parent.textBetween(0, offsetInNode, '\n', '\n');
+                const currentLine = textBeforeCursor.split('\n').pop() ?? '';
+                const indentMatch = currentLine.match(/^([ \t]+)/);
+                const indent = indentMatch?.[1] ?? '';
+                if (!indent) return false;
+                return ed.commands.insertContent(`\n${indent}`);
+              },
+            };
+          },
+        }).configure({
+          lowlight,
+          defaultLanguage: 'plaintext',
+          enableTabIndentation: true,
+          tabSize: 4,
+        }),
         Placeholder.configure({
           placeholder: ({ node }) => {
             if (node.type.name === 'heading') {
@@ -430,7 +474,44 @@ function BlockEditorCanvas({
         <TableControlsBar editor={editor} />
         <EditorBubbleMenu editor={editor} />
         <BlockGutterOverlay editor={editor} containerRef={containerRef} />
-        <EditorContent editor={editor} />
+        <EditorContent
+          editor={editor}
+          onClick={(event) => {
+            const anchor = (event.target as HTMLElement | null)?.closest('a');
+            const href = anchor?.getAttribute('href');
+            if (!href) return;
+
+            if (href.startsWith('kreotion://page/')) {
+              event.preventDefault();
+              onNavigatePageRef.current(href.slice('kreotion://page/'.length));
+              return;
+            }
+
+            let targetName: string | null = null;
+            if (href.startsWith('kreotion://note/')) {
+              targetName = href.slice('kreotion://note/'.length);
+            } else if (
+              !/^https?:\/\//i.test(href) &&
+              !href.startsWith('mailto:') &&
+              /\.md(#.*)?$/i.test(href)
+            ) {
+              const clean = href.split('#')[0] ?? href;
+              targetName =
+                clean.split('/').pop()?.replace(/\.(md|markdown)$/i, '') ?? null;
+            }
+
+            if (targetName) {
+              const normalized = targetName.trim().toLowerCase();
+              const match = pagesRef.current.find(
+                (p) => !p.isDeleted && p.title.toLowerCase() === normalized,
+              );
+              if (match) {
+                event.preventDefault();
+                onNavigatePageRef.current(match.id);
+              }
+            }
+          }}
+        />
       </div>
     </div>
   );

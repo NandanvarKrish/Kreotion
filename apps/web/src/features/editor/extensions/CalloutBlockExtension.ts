@@ -2,7 +2,15 @@ import { mergeAttributes, Node } from '@tiptap/core';
 import { ReactNodeViewRenderer } from '@tiptap/react';
 import { CalloutBlockView } from '@/features/editor/views/CalloutBlockView';
 
-export type CalloutTone = 'neutral' | 'info' | 'warning' | 'success' | 'danger';
+export type CalloutTone =
+  | 'info'
+  | 'note'
+  | 'tip'
+  | 'warning'
+  | 'important'
+  | 'neutral'
+  | 'success'
+  | 'danger';
 
 export const CalloutBlockExtension = Node.create({
   name: 'calloutBlock',
@@ -16,7 +24,7 @@ export const CalloutBlockExtension = Node.create({
         default: '💡',
       },
       tone: {
-        default: 'neutral' as CalloutTone,
+        default: 'info' as CalloutTone,
       },
     };
   },

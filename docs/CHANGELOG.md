@@ -8,6 +8,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Advanced Markdown Editor & Code Block Upgrade (2026-12-14)
+#### Added / Improved
+- Upgraded `CodeBlockView` (`apps/web/src/features/editor/views/CodeBlockView.tsx` + `utils/code-languages.ts`) with full language support (`Python`, `JavaScript`, `TypeScript`, `Java`, `C`, `C++`, `HTML`, `CSS`, `JSON`, `SQL`, `Bash`, `Rust`, `Go`, `Markdown`, `YAML`, `Plain text`), alias normalization, fallback preservation for unsupported languages, and one-click clipboard copy.
+- Enabled `CodeBlockLowlight` tab/shift-tab indentation (`enableTabIndentation: true`, `tabSize: 4`), `defaultLanguage: 'plaintext'`, and smart Enter leading-whitespace continuation in `BlockEditor.tsx`, plus complete light/dark `.hljs-*` syntax token CSS in `apps/web/src/index.css`.
+- Upgraded `markdown-codec.ts` with fence-aware code block parsing/serialization (` ``` ` and `~~~~`, preserving language identifiers and whitespace) and Obsidian callout support (`INFO`, `NOTE`, `TIP`, `WARNING`, `IMPORTANT`, `SUCCESS`, `DANGER`, `NEUTRAL`).
+- Upgraded `CalloutBlockExtension` / `CalloutBlockView`, added `Inline code` and `Checklist` keywords to `slash-commands.ts`, suppressed `/` slash popups inside code blocks & inline code (`SlashCommandExtension.ts`), added keyboard scroll-into-view in `SlashCommandMenu.tsx`, surfaced quick Highlight button & shortcut tooltips in `EditorBubbleMenu.tsx`, and added row-above / column-left tooltips in `TableControlsBar.tsx`.
+
+### Markdown File & Obsidian Vault Import (2026-12-12)
+#### Added
+- Implemented complete Markdown file and folder/Obsidian vault import engine in `apps/api/src/vault/vault-import.ts` wired into `KreotionVaultService` (`previewMarkdownImport`, `executeMarkdownImport`) and exposed via `POST /api/workspaces/:id/import/preview` and `POST /api/workspaces/:id/import/execute`.
+- Upgraded shared Markdown codec (`packages/shared/src/markdown/markdown-codec.ts`) and schemas (`packages/shared/src/schemas/vault.schema.ts`) to support GFM pipe tables, nested lists and checklists, Obsidian highlights (`==...==`), foldable callouts, `[[Page]]` / `[[Page|Alias]]` wikilinks, `![[embed]]`, `#tag` extraction, `extractMarkdownReferences()`, and internal `kreotion://page/<id>` link resolution on save/import.
+- Added `ImportMarkdownDialog` (`apps/web/src/features/workspace/components/ImportMarkdownDialog.tsx` + `utils/import-files.ts`) accessible from both `Sidebar` and `WorkspaceSwitcher`, supporting single/multiple `.md` file import and `webkitdirectory` folder/Obsidian vault import, destination workspace creation/selection, Obsidian detection badge, folder structure preview, duplicate conflict resolution (`skip`, `copy`, `replace` with explicit overwrite confirmation), missing attachment detection, progress reporting, and import summary.
+- Updated `BlockEditor` (`apps/web/src/features/editor/components/BlockEditor.tsx`) with `kreotion://` and relative `.md` link URI validation and click navigation across imported workspace pages.
+- Added unit and integration tests across `packages/shared/src/markdown.test.ts`, `apps/api/src/vault/vault-import.test.ts`, `apps/web/src/features/workspace/__tests__/ImportMarkdownDialog.test.tsx`, and `apps/web/src/features/editor/__tests__/BlockEditor.test.tsx`.
+
 ### Local-First Vault Architecture (Markdown + YAML Frontmatter + SQLite + Local Filesystem) (2026-12-12)
 #### Added
 - Implemented Obsidian-compatible local vault storage engine in `apps/api/src/vault/` (`vault-fs.ts`, `vault-sqlite.ts`, `vault-service.ts`) backed by Node.js built-in `node:sqlite` (`DatabaseSync` with WAL mode, foreign keys, and FTS5) and atomic temp+rename filesystem writes.

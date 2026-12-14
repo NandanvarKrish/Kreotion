@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Check, ChevronsUpDown, Plus, Settings2 } from 'lucide-react';
+import { Check, ChevronsUpDown, Plus, Settings2, Upload } from 'lucide-react';
 import type { CreateWorkspaceInput, WorkspaceSummary } from '@kreotion/shared';
 import {
   DropdownMenu,
@@ -38,6 +38,7 @@ export function WorkspaceSwitcher({
   onCreateWorkspace,
 }: WorkspaceSwitcherProps) {
   const openSettings = useShellStore((s) => s.openSettings);
+  const setImportOpen = useShellStore((s) => s.setImportOpen);
   const [createOpen, setCreateOpen] = React.useState(false);
   const [workspaceName, setWorkspaceName] = React.useState('');
   const [description, setDescription] = React.useState('');
@@ -121,6 +122,14 @@ export function WorkspaceSwitcher({
             );
           })}
           <DropdownMenuSeparator />
+          <DropdownMenuItem
+            onSelect={() => {
+              setImportOpen(true);
+            }}
+          >
+            <Upload className="h-3.5 w-3.5 text-muted-foreground" />
+            Import Markdown
+          </DropdownMenuItem>
           <DropdownMenuItem
             onSelect={() => {
               openSettings('workspace');

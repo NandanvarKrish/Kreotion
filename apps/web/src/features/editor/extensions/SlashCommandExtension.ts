@@ -36,6 +36,12 @@ export const SlashCommandExtension = Extension.create({
         editor: this.editor,
         char: '/',
         allowSpaces: false,
+        allow: ({ state, range }) => {
+          const $from = state.doc.resolve(range.from);
+          if ($from.parent.type.name === 'codeBlock') return false;
+          if ($from.marks().some((m) => m.type.name === 'code')) return false;
+          return true;
+        },
         items: ({ query }) => {
           const q = query.trim().toLowerCase();
           if (!q) return SLASH_COMMAND_ITEMS;

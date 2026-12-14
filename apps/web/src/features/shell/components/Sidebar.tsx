@@ -8,6 +8,7 @@ import {
   Search,
   Settings,
   SquarePen,
+  Upload,
 } from 'lucide-react';
 import type {
   CreateWorkspaceInput,
@@ -70,6 +71,7 @@ export function Sidebar({
   const navigate = useShellStore((s) => s.navigate);
   const setSearchOpen = useShellStore((s) => s.setSearchOpen);
   const openSettings = useShellStore((s) => s.openSettings);
+  const setImportOpen = useShellStore((s) => s.setImportOpen);
   const toggleSidebar = useShellStore((s) => s.toggleSidebar);
 
   const [favoritesOpen, setFavoritesOpen] = React.useState(true);
@@ -282,6 +284,13 @@ export function Sidebar({
           trashedPages={trashedPages}
           onRestorePage={onRestorePage}
           onPermanentlyDeletePage={onPermanentlyDeletePage}
+        />
+        <NavItem
+          icon={<Upload className="h-4 w-4" />}
+          label="Import"
+          onClick={() => {
+            setImportOpen(true);
+          }}
         />
         <NavItem
           icon={<Settings className="h-4 w-4" />}

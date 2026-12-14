@@ -2,6 +2,8 @@ import * as React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   CreateWorkspaceInput,
+  ImportExecuteRequest,
+  ImportPreviewRequest,
   ObsidianImportRequest,
   UpdateWorkspaceInput,
   WorkspaceSummary,
@@ -9,12 +11,14 @@ import type {
 import {
   createWorkspace,
   deleteWorkspace,
+  executeWorkspaceImport,
   exportWorkspaceMarkdown,
   fetchOpenWorkspaces,
   fetchVaultInfo,
   importObsidianVault,
   openVaultDirectory,
   persistActiveWorkspace,
+  previewWorkspaceImport,
   updateWorkspace,
 } from '@/features/workspace/services/workspace.service';
 import { useShellStore } from '@/stores/shell.store';
@@ -138,6 +142,47 @@ export function useWorkspaces() {
     }) => exportWorkspaceMarkdown(workspaceId, targetPath),
   });
 
+  const previewImportMutation = useMutation({
+    mutationFn: ({
+      workspaceId,
+      input,
+    }: {
+      workspaceId: string;
+      input: ImportPreviewRequest;
+    }) => previewWorkspaceImport(workspaceId, input),
+  });
+
+  const executeImportMutation = useMutation({
+    mutationFn: ({
+      workspaceId,
+      input,
+    }: {
+      workspaceId: string;
+      input: ImportExecuteRequest;
+    }) => executeWorkspaceImport(workspaceId, input),
+    onSuccess: (res) => {
+      invalidate();
+      void queryClient.invalidateQueries({ queryKey: ['pages', res.workspaceId] });
+      void queryClient.invalidateQueries({ queryKey: ['search', res.workspaceId] });
+      setActiveWorkspaceId(res.workspaceId);
+    },
+  });
+
+  const previewMutateAsync = previewImportMutation.mutateAsync;
+  const executeMutateAsync = executeImportMutation.mutateAsync;
+
+  const previewImport = React.useCallback(
+    (workspaceId: string, input: ImportPreviewRequest) =>
+      previewMutateAsync({ workspaceId, input }),
+    [previewMutateAsync],
+  );
+
+  const executeImport = React.useCallback(
+    (workspaceId: string, input: ImportExecuteRequest) =>
+      executeMutateAsync({ workspaceId, input }),
+    [executeMutateAsync],
+  );
+
   return {
     vaultInfo: vaultQuery.data ?? null,
     workspaces,
@@ -163,5 +208,9 @@ export function useWorkspaces() {
     exportMarkdown: (workspaceId: string, targetPath: string) =>
       exportMarkdownMutation.mutateAsync({ workspaceId, targetPath }),
     isExportingMarkdown: exportMarkdownMutation.isPending,
+    previewImport,
+    isPreviewingImport: previewImportMutation.isPending,
+    executeImport,
+    isExecutingImport: executeImportMutation.isPending,
   };
 }

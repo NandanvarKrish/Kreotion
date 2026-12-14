@@ -17,6 +17,10 @@ import {
   type BlockRecord,
   type CreatePageRequest,
   type CreateWorkspaceInput,
+  type ImportExecuteRequest,
+  type ImportExecuteResult,
+  type ImportPreviewRequest,
+  type ImportPreviewResult,
   type MediaKind,
   type ObsidianImportResult,
   type PageMedia,
@@ -29,6 +33,12 @@ import {
   type WorkspaceExportResult,
   type WorkspaceSummary,
 } from '@kreotion/shared';
+import {
+  buildWorkspacePageHrefResolver,
+  executeMarkdownImport,
+  previewMarkdownImport,
+  type VaultImportHost,
+} from './vault-import.js';
 import {
   allocateUniqueEntryName,
   atomicWriteFile,
@@ -1461,7 +1471,13 @@ export class KreotionVaultService {
         .all(pageId) as unknown as SqlBlockRow[]
     ).map(mapSqlBlockToRecord);
 
-    const bodyMarkdown = blocksToMarkdownBody(activeBlocks);
+    const bodyMarkdown = blocksToMarkdownBody(activeBlocks, {
+      resolveInternalPageHref: buildWorkspacePageHrefResolver(
+        this.sqlite,
+        refreshedPage.workspace_id,
+        refreshedPage.file_path,
+      ),
+    });
     await this.writePageMarkdownFile(ws.folder_name, refreshedPage, bodyMarkdown);
 
     const ftsBody = activeBlocks
@@ -1595,6 +1611,33 @@ export class KreotionVaultService {
   // =========================================================================
   // OBSIDIAN COMPATIBILITY: IMPORT VAULT & EXPORT WORKSPACE
   // =========================================================================
+
+  private createImportHost(): VaultImportHost {
+    return {
+      sqlite: this.sqlite,
+      workspacesDir: this.getWorkspacesDir(),
+      getWorkspaceRow: (id) => this.getWorkspaceRowOrThrow(id),
+      getPageRow: (id) => this.getPageRowOrThrow(id),
+      createPage: (wsId, input) => this.createPage(wsId, input),
+      savePageBlocks: (pageId, input) => this.savePageBlocks(pageId, input),
+      writePageMarkdownFile: (wsFolderName, page, bodyMarkdown) =>
+        this.writePageMarkdownFile(wsFolderName, page, bodyMarkdown),
+    };
+  }
+
+  async previewMarkdownImport(
+    workspaceId: string,
+    rawInput: ImportPreviewRequest,
+  ): Promise<ImportPreviewResult> {
+    return previewMarkdownImport(this.createImportHost(), workspaceId, rawInput);
+  }
+
+  async executeMarkdownImport(
+    workspaceId: string,
+    rawInput: ImportExecuteRequest,
+  ): Promise<ImportExecuteResult> {
+    return executeMarkdownImport(this.createImportHost(), workspaceId, rawInput);
+  }
 
   async importObsidianVault(rawInput: {
     sourceVaultPath: string;

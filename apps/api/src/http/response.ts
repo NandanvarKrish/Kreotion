@@ -118,8 +118,11 @@ export async function readBinaryBody(
   return Buffer.concat(chunks);
 }
 
-export async function readJsonBody(req: IncomingMessage): Promise<unknown> {
-  const buffer = await readBinaryBody(req, MAX_JSON_BODY_BYTES);
+export async function readJsonBody(
+  req: IncomingMessage,
+  maxBytes = MAX_JSON_BODY_BYTES,
+): Promise<unknown> {
+  const buffer = await readBinaryBody(req, maxBytes);
   const raw = buffer.toString('utf-8').trim();
   if (!raw) return {};
 

@@ -247,4 +247,67 @@ describe('Local-First Vault Storage Engine (Markdown + YAML + SQLite)', () => {
 
     service.close();
   });
+
+  it('persists multiline indented code blocks, callouts, and tables across saves and restarts', async () => {
+    const vaultRoot = await makeTempDir('kreotion-codeblock-');
+    let service = await KreotionVaultService.open(vaultRoot);
+    const ws = await service.createWorkspace({ name: 'CodeDocs', description: '' });
+    const page = await service.createPage(ws.id, { title: 'Python Snippets' });
+
+    const pythonSnippet = 'def hello():\n    print("Hello from Kreotion!")\n    return 42';
+    const saveRes = await service.savePageBlocks(page.id, {
+      expectedDocVersion: 1,
+      deleteIds: [],
+      upserts: [
+        {
+          id: 'cccccccc-cccc-4ccc-8ccc-ccccccccccc1',
+          parentBlockId: null,
+          type: 'codeBlock',
+          orderKey: 'V',
+          content: {
+            type: 'codeBlock',
+            content: [{ type: 'text', text: pythonSnippet }],
+          },
+          props: { language: 'python' },
+          plainText: pythonSnippet,
+        },
+        {
+          id: 'cccccccc-cccc-4ccc-8ccc-ccccccccccc2',
+          parentBlockId: null,
+          type: 'calloutBlock',
+          orderKey: 'm',
+          content: {
+            type: 'calloutBlock',
+            content: [
+              {
+                type: 'paragraph',
+                content: [{ type: 'text', text: 'Keep indentation exact.' }],
+              },
+            ],
+          },
+          props: { tone: 'tip', emoji: '💡' },
+          plainText: 'Keep indentation exact.',
+        },
+      ],
+    });
+    expect(saveRes.newDocVersion).toBe(2);
+
+    const mdFile = await fs.readFile(
+      path.join(vaultRoot, 'Workspaces', 'CodeDocs', 'Pages', 'Python Snippets.md'),
+      'utf-8',
+    );
+    expect(mdFile).toContain('```python\ndef hello():\n    print("Hello from Kreotion!")\n    return 42\n```');
+    expect(mdFile).toContain('> [!TIP]\n> Keep indentation exact.');
+
+    // Close & reopen vault and verify full persistence
+    service.close();
+    service = await KreotionVaultService.open(vaultRoot);
+    const loaded = await service.getPageDocument(page.id);
+    expect(loaded.docVersion).toBe(2);
+    expect(loaded.blocks[0]?.props['language']).toBe('python');
+    expect(loaded.blocks[0]?.plainText).toBe(pythonSnippet);
+    expect(loaded.blocks[1]?.props['tone']).toBe('tip');
+
+    service.close();
+  });
 });

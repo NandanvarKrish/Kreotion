@@ -191,9 +191,12 @@ export function blockNodeToMarkdown(
     case 'horizontalRule':
       return '---';
     case 'codeBlock': {
-      const lang = typeof props['language'] === 'string' ? props['language'] : '';
+      const rawLang =
+        typeof props['language'] === 'string' ? props['language'].trim() : '';
+      const lang = rawLang === 'plaintext' ? '' : rawLang;
       const code = (node.content ?? []).map((c) => c.text ?? '').join('');
-      return `\`\`\`${lang}\n${code}\n\`\`\``;
+      const fence = code.includes('```') ? '~~~~' : '```';
+      return `${fence}${lang}\n${code}\n${fence}`;
     }
     case 'equationBlock': {
       const latex = typeof props['latex'] === 'string' ? props['latex'] : '';
@@ -566,21 +569,34 @@ export function parseMarkdownToBlocks(markdownBody: string): ParsedMarkdownBlock
       continue;
     }
 
-    // Fenced code block
-    if (trimmed.startsWith('```')) {
-      const lang = trimmed.slice(3).trim();
+    // Fenced code block (supports ``` and ~~~ with arbitrary length & language identifiers)
+    const fenceStartMatch = trimmed.match(/^(`{3,}|~{3,})(.*)$/);
+    if (fenceStartMatch) {
+      const fence = fenceStartMatch[1] ?? '```';
+      const fenceChar = fence[0] ?? '`';
+      const fenceLen = fence.length;
+      const infoToken = (fenceStartMatch[2] ?? '').trim().split(/\s+/)[0] ?? '';
       const codeLines: string[] = [];
       i += 1;
-      while (i < lines.length && !(lines[i]?.trim().startsWith('```') ?? false)) {
+      while (i < lines.length) {
+        const candidate = (lines[i] ?? '').trim();
+        const closeMatch = candidate.match(/^(`{3,}|~{3,})\s*$/);
+        if (
+          closeMatch &&
+          closeMatch[1]?.[0] === fenceChar &&
+          closeMatch[1].length >= fenceLen
+        ) {
+          i += 1;
+          break;
+        }
         codeLines.push(lines[i] ?? '');
         i += 1;
       }
-      i += 1;
       const codeText = codeLines.join('\n');
       blocks.push({
         type: 'codeBlock',
         content: codeText ? { content: [{ type: 'text', text: codeText }] } : {},
-        props: { language: lang || 'plaintext' },
+        props: { language: infoToken || 'plaintext' },
         plainText: codeText,
       });
       continue;
@@ -770,7 +786,35 @@ export function parseMarkdownToBlocks(markdownBody: string): ParsedMarkdownBlock
       }
       const calloutHeader = quoteLines[0]?.match(/^\[!([a-zA-Z]+)\][+-]?\s*(.*)$/);
       if (calloutHeader) {
-        const tone = (calloutHeader[1] ?? 'note').toLowerCase();
+        const rawTone = (calloutHeader[1] ?? 'note').toLowerCase();
+        const toneAliasMap: Record<string, string> = {
+          info: 'info',
+          abstract: 'info',
+          summary: 'info',
+          note: 'note',
+          tip: 'tip',
+          hint: 'tip',
+          warning: 'warning',
+          important: 'important',
+          success: 'success',
+          check: 'success',
+          done: 'success',
+          danger: 'danger',
+          caution: 'danger',
+          error: 'danger',
+          neutral: 'neutral',
+        };
+        const tone = toneAliasMap[rawTone] ?? 'note';
+        const toneEmojiMap: Record<string, string> = {
+          info: 'ℹ️',
+          note: '📝',
+          tip: '💡',
+          warning: '⚠️',
+          important: '❗',
+          success: '✅',
+          danger: '🔥',
+          neutral: '📌',
+        };
         const remaining = [calloutHeader[2] ?? '', ...quoteLines.slice(1)].filter(
           (l) => l.length > 0,
         );
@@ -780,7 +824,7 @@ export function parseMarkdownToBlocks(markdownBody: string): ParsedMarkdownBlock
           content: {
             content: bodyContent.length > 0 ? bodyContent : [{ type: 'paragraph' }],
           },
-          props: { tone },
+          props: { tone, emoji: toneEmojiMap[tone] ?? '💡' },
           plainText: remaining.join(' '),
         });
       } else {
@@ -828,11 +872,15 @@ export function parseMarkdownToBlocks(markdownBody: string): ParsedMarkdownBlock
         !nextTrim ||
         nextTrim.startsWith('#') ||
         nextTrim.startsWith('```') ||
+        nextTrim.startsWith('~~~') ||
         nextTrim === '$$' ||
         nextTrim.startsWith('>') ||
         /^(-{3,}|\*{3,}|_{3,})$/.test(nextTrim) ||
         classifyListLine(next) !== null ||
-        /^!\[/.test(nextTrim)
+        /^!\[/.test(nextTrim) ||
+        (nextTrim.includes('|') &&
+          i + 1 < lines.length &&
+          isTableSeparatorLine(lines[i + 1] ?? ''))
       ) {
         break;
       }

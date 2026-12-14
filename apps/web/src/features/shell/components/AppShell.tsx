@@ -14,6 +14,7 @@ import { SearchCommandDialog } from '@/features/shell/components/SearchCommandDi
 import { SettingsDialog } from '@/features/shell/components/SettingsDialog';
 import { Sidebar } from '@/features/shell/components/Sidebar';
 import { TopBar } from '@/features/shell/components/TopBar';
+import { ImportMarkdownDialog } from '@/features/workspace/components/ImportMarkdownDialog';
 import { WorkspaceEmptyOnboarding } from '@/features/workspace/components/WorkspaceEmptyOnboarding';
 import { useWorkspaces } from '@/features/workspace/hooks/useWorkspaces';
 import { useShellStore } from '@/stores/shell.store';
@@ -248,6 +249,13 @@ export function AppShell() {
         onSwitchVault={workspaceQuery.switchVault}
         onImportObsidian={workspaceQuery.importObsidian}
         onExportMarkdown={workspaceQuery.exportMarkdown}
+      />
+      <ImportMarkdownDialog
+        workspaces={workspaceQuery.workspaces}
+        activeWorkspace={activeWorkspace}
+        onCreateWorkspace={workspaceQuery.createWorkspace}
+        onPreviewImport={workspaceQuery.previewImport}
+        onExecuteImport={workspaceQuery.executeImport}
       />
     </div>
   );

@@ -20,6 +20,7 @@ interface ShellState {
   settingsOpen: boolean;
   settingsTab: SettingsTab;
   trashOpen: boolean;
+  importOpen: boolean;
   activeRoute: ShellRoute;
   expandedPageIds: Record<string, boolean>;
   setActiveWorkspaceId: (workspaceId: string | null) => void;
@@ -30,6 +31,7 @@ interface ShellState {
   openSettings: (tab?: SettingsTab) => void;
   setSettingsOpen: (open: boolean) => void;
   setTrashOpen: (open: boolean) => void;
+  setImportOpen: (open: boolean) => void;
   navigate: (route: ShellRoute) => void;
   togglePageExpanded: (pageId: string) => void;
   setPageExpanded: (pageId: string, expanded: boolean) => void;
@@ -45,6 +47,7 @@ export const useShellStore = create<ShellState>()(
       settingsOpen: false,
       settingsTab: 'appearance',
       trashOpen: false,
+      importOpen: false,
       activeRoute: { kind: 'home' },
       expandedPageIds: {},
       setActiveWorkspaceId: (activeWorkspaceId) => {
@@ -70,6 +73,9 @@ export const useShellStore = create<ShellState>()(
       },
       setTrashOpen: (trashOpen) => {
         set({ trashOpen });
+      },
+      setImportOpen: (importOpen) => {
+        set({ importOpen });
       },
       navigate: (activeRoute) => {
         set({ activeRoute, mobileSidebarOpen: false });

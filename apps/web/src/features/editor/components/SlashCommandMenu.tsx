@@ -17,9 +17,15 @@ export const SlashCommandMenu = React.forwardRef<
 >(({ items, command }, ref) => {
   const [selectedIndex, setSelectedIndex] = React.useState(0);
 
+  const itemRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
+
   React.useEffect(() => {
     setSelectedIndex(0);
   }, [items]);
+
+  React.useEffect(() => {
+    itemRefs.current[selectedIndex]?.scrollIntoView({ block: 'nearest' });
+  }, [selectedIndex]);
 
   React.useImperativeHandle(ref, () => ({
     onKeyDown: (event: KeyboardEvent) => {
@@ -74,6 +80,9 @@ export const SlashCommandMenu = React.forwardRef<
               </div>
             )}
             <button
+              ref={(el) => {
+                itemRefs.current[idx] = el;
+              }}
               type="button"
               role="option"
               aria-selected={isSelected}

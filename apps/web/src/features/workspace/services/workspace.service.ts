@@ -2,6 +2,10 @@ import {
   CreateWorkspaceInputSchema,
   UpdateWorkspaceInputSchema,
   type CreateWorkspaceInput,
+  type ImportExecuteRequest,
+  type ImportExecuteResult,
+  type ImportPreviewRequest,
+  type ImportPreviewResult,
   type ObsidianImportRequest,
   type ObsidianImportResult,
   type UpdateWorkspaceInput,
@@ -49,6 +53,32 @@ export async function exportWorkspaceMarkdown(
     {
       method: 'POST',
       body: { targetPath },
+    },
+  );
+}
+
+export async function previewWorkspaceImport(
+  workspaceId: string,
+  input: ImportPreviewRequest,
+): Promise<ImportPreviewResult> {
+  return apiRequest<ImportPreviewResult>(
+    `/api/workspaces/${workspaceId}/import/preview`,
+    {
+      method: 'POST',
+      body: input,
+    },
+  );
+}
+
+export async function executeWorkspaceImport(
+  workspaceId: string,
+  input: ImportExecuteRequest,
+): Promise<ImportExecuteResult> {
+  return apiRequest<ImportExecuteResult>(
+    `/api/workspaces/${workspaceId}/import/execute`,
+    {
+      method: 'POST',
+      body: input,
     },
   );
 }

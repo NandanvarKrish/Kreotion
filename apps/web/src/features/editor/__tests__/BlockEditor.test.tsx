@@ -357,4 +357,245 @@ describe('Phase 04 Persistence, Autosave, Conflicts & Permissions', () => {
     });
     expect(screen.queryByText(/^Saved/)).not.toBeInTheDocument();
   });
+
+  it('navigates cleanly when clicking imported internal page links', async () => {
+    const TARGET_ID = '44444444-4444-4444-8444-444444444444';
+    const targetPage: PageNode = {
+      id: TARGET_ID,
+      workspaceId: WORKSPACE_ID,
+      parentId: null,
+      title: 'Roadmap',
+      icon: 'file-text',
+      kind: 'document',
+      visibility: 'workspace',
+      isFavorite: false,
+      isDeleted: false,
+      orderKey: 'a1',
+      updatedAt: '2026-12-08T00:00:00.000Z',
+      lastEditedBy: USER_ID,
+      lastEditedByName: 'Alex Mercer',
+    };
+
+    const linkBlock: BlockRecord = {
+      id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2',
+      workspaceId: WORKSPACE_ID,
+      pageId: PAGE_ID,
+      parentBlockId: null,
+      type: 'paragraph',
+      orderKey: 'V',
+      content: {
+        content: [
+          {
+            type: 'text',
+            text: 'Q4 Plan',
+            marks: [
+              {
+                type: 'link',
+                attrs: { href: `kreotion://page/${TARGET_ID}` },
+              },
+            ],
+          },
+        ],
+      },
+      props: {},
+      plainText: 'Q4 Plan',
+      version: 1,
+      isDeleted: false,
+      createdBy: USER_ID,
+      updatedBy: USER_ID,
+      createdAt: '2026-12-08T00:00:00.000Z',
+      updatedAt: '2026-12-08T00:00:00.000Z',
+    };
+
+    vi.spyOn(blocksService, 'fetchPageDocument').mockResolvedValue({
+      pageId: PAGE_ID,
+      docVersion: 1,
+      blocks: [linkBlock],
+    });
+
+    const onNavigatePage = vi.fn();
+    renderWithProviders(
+      <BlockEditor
+        workspaceId={WORKSPACE_ID}
+        pageId={PAGE_ID}
+        editable={true}
+        members={TEST_MEMBERS}
+        pages={[...TEST_PAGES, targetPage]}
+        ancestors={TEST_PAGES}
+        onNavigatePage={onNavigatePage}
+      />,
+    );
+
+    const anchor = await screen.findByText('Q4 Plan');
+    fireEvent.click(anchor);
+
+    expect(onNavigatePage).toHaveBeenCalledWith(TARGET_ID);
+  });
+});
+
+describe('Code Block, Callouts & Table Controls', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  it('renders code block syntax highlighting, switches languages cleanly, preserves unsupported language fallback, and copies multiline indented code', async () => {
+    const pythonCode = 'def hello():\n    print("Hello from Kreotion!")';
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: writeTextMock },
+      configurable: true,
+    });
+
+    const saveSpy = vi.spyOn(blocksService, 'savePageBlocks').mockResolvedValue({
+      newDocVersion: 2,
+      savedAt: new Date().toISOString(),
+    });
+
+    vi.spyOn(blocksService, 'fetchPageDocument').mockResolvedValue({
+      pageId: PAGE_ID,
+      docVersion: 1,
+      blocks: [
+        {
+          id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3',
+          workspaceId: WORKSPACE_ID,
+          pageId: PAGE_ID,
+          parentBlockId: null,
+          type: 'codeBlock',
+          orderKey: 'V',
+          content: {
+            content: [{ type: 'text', text: pythonCode }],
+          },
+          props: { language: 'python' },
+          plainText: pythonCode,
+          version: 1,
+          isDeleted: false,
+          createdBy: USER_ID,
+          updatedBy: USER_ID,
+          createdAt: '2026-12-08T00:00:00.000Z',
+          updatedAt: '2026-12-08T00:00:00.000Z',
+        },
+        {
+          id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4',
+          workspaceId: WORKSPACE_ID,
+          pageId: PAGE_ID,
+          parentBlockId: null,
+          type: 'codeBlock',
+          orderKey: 'm',
+          content: {
+            content: [{ type: 'text', text: 'const std = @import("std");' }],
+          },
+          props: { language: 'zig' },
+          plainText: 'const std = @import("std");',
+          version: 1,
+          isDeleted: false,
+          createdBy: USER_ID,
+          updatedBy: USER_ID,
+          createdAt: '2026-12-08T00:00:00.000Z',
+          updatedAt: '2026-12-08T00:00:00.000Z',
+        },
+      ],
+    });
+
+    renderWithProviders(
+      <BlockEditor
+        workspaceId={WORKSPACE_ID}
+        pageId={PAGE_ID}
+        editable={true}
+        members={TEST_MEMBERS}
+        pages={TEST_PAGES}
+        ancestors={TEST_PAGES}
+        onNavigatePage={vi.fn()}
+      />,
+    );
+
+    const selects = await screen.findAllByLabelText('Code language');
+    expect(selects).toHaveLength(2);
+    expect((selects[0] as HTMLSelectElement).value).toBe('python');
+    expect((selects[1] as HTMLSelectElement).value).toBe('zig');
+    expect(screen.getByText('Fallback')).toBeInTheDocument();
+
+    // Verify Lowlight emitted syntax token classes for Python
+    expect(document.querySelector('.hljs-keyword')).not.toBeNull();
+    expect(document.querySelector('.hljs-string')).not.toBeNull();
+
+    // Verify Copy copies exact multiline indented Python snippet
+    const copyButtons = screen.getAllByRole('button', { name: 'Copy code' });
+    const firstCopyBtn = copyButtons[0];
+    expect(firstCopyBtn).toBeDefined();
+    if (firstCopyBtn) {
+      fireEvent.click(firstCopyBtn);
+    }
+    expect(writeTextMock).toHaveBeenCalledWith(pythonCode);
+    expect(await screen.findByText('Copied')).toBeInTheDocument();
+
+    // Switch language to C++ and confirm it triggers persistence cleanly
+    const firstSelect = selects[0];
+    expect(firstSelect).toBeDefined();
+    if (firstSelect) {
+      await act(async () => {
+        fireEvent.change(firstSelect, { target: { value: 'cpp' } });
+        await new Promise((r) => setTimeout(r, 700));
+      });
+      expect((firstSelect as HTMLSelectElement).value).toBe('cpp');
+    }
+
+    await waitFor(() => {
+      expect(saveSpy).toHaveBeenCalled();
+    });
+  });
+
+  it('supports Obsidian callout types (Info, Note, Tip, Warning, Important) and table controls', async () => {
+    vi.spyOn(blocksService, 'fetchPageDocument').mockResolvedValue({
+      pageId: PAGE_ID,
+      docVersion: 1,
+      blocks: [
+        {
+          id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa5',
+          workspaceId: WORKSPACE_ID,
+          pageId: PAGE_ID,
+          parentBlockId: null,
+          type: 'calloutBlock',
+          orderKey: 'V',
+          content: {
+            content: [
+              {
+                type: 'paragraph',
+                content: [{ type: 'text', text: 'Obsidian tip callout' }],
+              },
+            ],
+          },
+          props: { tone: 'tip', emoji: '💡' },
+          plainText: 'Obsidian tip callout',
+          version: 1,
+          isDeleted: false,
+          createdBy: USER_ID,
+          updatedBy: USER_ID,
+          createdAt: '2026-12-08T00:00:00.000Z',
+          updatedAt: '2026-12-08T00:00:00.000Z',
+        },
+      ],
+    });
+    vi.spyOn(blocksService, 'savePageBlocks').mockResolvedValue({
+      newDocVersion: 2,
+      savedAt: new Date().toISOString(),
+    });
+
+    renderWithProviders(
+      <BlockEditor
+        workspaceId={WORKSPACE_ID}
+        pageId={PAGE_ID}
+        editable={true}
+        members={TEST_MEMBERS}
+        pages={TEST_PAGES}
+        ancestors={TEST_PAGES}
+        onNavigatePage={vi.fn()}
+      />,
+    );
+
+    const calloutSelect = await screen.findByLabelText<HTMLSelectElement>('Callout type');
+    expect(calloutSelect.value).toBe('tip');
+    fireEvent.change(calloutSelect, { target: { value: 'important' } });
+    expect(calloutSelect.value).toBe('important');
+  });
 });

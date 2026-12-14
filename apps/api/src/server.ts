@@ -270,6 +270,42 @@ export function createApiHandler(
         return;
       }
 
+      const wsImportPreviewMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/import\/preview$/,
+      );
+      if (method === 'POST' && wsImportPreviewMatch) {
+        const workspaceId = assertUuid(wsImportPreviewMatch[1], 'workspace ID');
+        const vault = await vaultManager.getService();
+        const body = (await readJsonBody(req, 15 * 1024 * 1024)) as Parameters<
+          KreotionVaultService['previewMarkdownImport']
+        >[1];
+        sendSuccess(
+          res,
+          env.CORS_ORIGIN,
+          200,
+          await vault.previewMarkdownImport(workspaceId, body),
+        );
+        return;
+      }
+
+      const wsImportExecuteMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/import\/execute$/,
+      );
+      if (method === 'POST' && wsImportExecuteMatch) {
+        const workspaceId = assertUuid(wsImportExecuteMatch[1], 'workspace ID');
+        const vault = await vaultManager.getService();
+        const body = (await readJsonBody(req, 55 * 1024 * 1024)) as Parameters<
+          KreotionVaultService['executeMarkdownImport']
+        >[1];
+        sendSuccess(
+          res,
+          env.CORS_ORIGIN,
+          200,
+          await vault.executeMarkdownImport(workspaceId, body),
+        );
+        return;
+      }
+
       const wsPagesMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/pages$/);
       if (wsPagesMatch) {
         const workspaceId = assertUuid(wsPagesMatch[1], 'workspace ID');

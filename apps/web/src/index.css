@@ -173,19 +173,45 @@
 }
 
 /* Lowlight syntax highlighting tokens */
+.kreotion-prose pre code {
+  white-space: pre;
+}
 .kreotion-prose pre .hljs-keyword,
 .kreotion-prose pre .hljs-selector-tag {
-  color: hsl(262 72% 58%);
+  color: hsl(262 72% 52%);
+}
+.kreotion-prose pre .hljs-built_in,
+.kreotion-prose pre .hljs-type,
+.kreotion-prose pre .hljs-class .hljs-title {
+  color: hsl(204 75% 42%);
+}
+.kreotion-prose pre .hljs-title.function_,
+.kreotion-prose pre .hljs-title,
+.kreotion-prose pre .hljs-section {
+  color: hsl(226 70% 50%);
 }
 .kreotion-prose pre .hljs-string,
-.kreotion-prose pre .hljs-attr {
-  color: hsl(152 60% 38%);
+.kreotion-prose pre .hljs-attr,
+.kreotion-prose pre .hljs-attribute,
+.kreotion-prose pre .hljs-template-tag {
+  color: hsl(152 60% 34%);
 }
 .kreotion-prose pre .hljs-number,
-.kreotion-prose pre .hljs-literal {
-  color: hsl(32 85% 48%);
+.kreotion-prose pre .hljs-literal,
+.kreotion-prose pre .hljs-symbol {
+  color: hsl(28 85% 44%);
 }
-.kreotion-prose pre .hljs-comment {
+.kreotion-prose pre .hljs-variable,
+.kreotion-prose pre .hljs-params {
+  color: hsl(var(--foreground));
+}
+.kreotion-prose pre .hljs-meta,
+.kreotion-prose pre .hljs-tag,
+.kreotion-prose pre .hljs-name {
+  color: hsl(340 65% 48%);
+}
+.kreotion-prose pre .hljs-comment,
+.kreotion-prose pre .hljs-quote {
   color: hsl(var(--muted-foreground));
   font-style: italic;
 }
@@ -193,11 +219,29 @@
 .dark .kreotion-prose pre .hljs-selector-tag {
   color: hsl(262 85% 74%);
 }
+.dark .kreotion-prose pre .hljs-built_in,
+.dark .kreotion-prose pre .hljs-type,
+.dark .kreotion-prose pre .hljs-class .hljs-title {
+  color: hsl(199 84% 66%);
+}
+.dark .kreotion-prose pre .hljs-title.function_,
+.dark .kreotion-prose pre .hljs-title,
+.dark .kreotion-prose pre .hljs-section {
+  color: hsl(221 90% 72%);
+}
 .dark .kreotion-prose pre .hljs-string,
-.dark .kreotion-prose pre .hljs-attr {
+.dark .kreotion-prose pre .hljs-attr,
+.dark .kreotion-prose pre .hljs-attribute,
+.dark .kreotion-prose pre .hljs-template-tag {
   color: hsl(152 65% 58%);
 }
 .dark .kreotion-prose pre .hljs-number,
-.dark .kreotion-prose pre .hljs-literal {
+.dark .kreotion-prose pre .hljs-literal,
+.dark .kreotion-prose pre .hljs-symbol {
   color: hsl(36 90% 62%);
+}
+.dark .kreotion-prose pre .hljs-meta,
+.dark .kreotion-prose pre .hljs-tag,
+.dark .kreotion-prose pre .hljs-name {
+  color: hsl(345 80% 68%);
 }

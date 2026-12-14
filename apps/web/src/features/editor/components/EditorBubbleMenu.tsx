@@ -124,6 +124,7 @@ export function EditorBubbleMenu({ editor }: EditorBubbleMenuProps) {
         <ToolbarButton
           active={editor.isActive('bold')}
           label="Bold"
+          tooltip="Bold (⌘B)"
           onClick={() => {
             editor.chain().focus().toggleBold().run();
           }}
@@ -134,6 +135,7 @@ export function EditorBubbleMenu({ editor }: EditorBubbleMenuProps) {
         <ToolbarButton
           active={editor.isActive('italic')}
           label="Italic"
+          tooltip="Italic (⌘I)"
           onClick={() => {
             editor.chain().focus().toggleItalic().run();
           }}
@@ -144,6 +146,7 @@ export function EditorBubbleMenu({ editor }: EditorBubbleMenuProps) {
         <ToolbarButton
           active={editor.isActive('underline')}
           label="Underline"
+          tooltip="Underline (⌘U)"
           onClick={() => {
             editor.chain().focus().toggleUnderline().run();
           }}
@@ -154,6 +157,7 @@ export function EditorBubbleMenu({ editor }: EditorBubbleMenuProps) {
         <ToolbarButton
           active={editor.isActive('strike')}
           label="Strikethrough"
+          tooltip="Strikethrough (⌘⇧S)"
           onClick={() => {
             editor.chain().focus().toggleStrike().run();
           }}
@@ -164,11 +168,23 @@ export function EditorBubbleMenu({ editor }: EditorBubbleMenuProps) {
         <ToolbarButton
           active={editor.isActive('code')}
           label="Inline code"
+          tooltip="Inline code (⌘E)"
           onClick={() => {
             editor.chain().focus().toggleCode().run();
           }}
         >
           <Code className="h-3.5 w-3.5" />
+        </ToolbarButton>
+
+        <ToolbarButton
+          active={editor.isActive('highlight')}
+          label="Highlight"
+          tooltip="Highlight (⌘⇧H)"
+          onClick={() => {
+            editor.chain().focus().toggleHighlight({ color: '#fef08a' }).run();
+          }}
+        >
+          <Highlighter className="h-3.5 w-3.5" />
         </ToolbarButton>
 
         <div className="mx-0.5 h-4 w-px bg-border-subtle" />
@@ -322,11 +338,13 @@ export function EditorBubbleMenu({ editor }: EditorBubbleMenuProps) {
 function ToolbarButton({
   active,
   label,
+  tooltip,
   onClick,
   children,
 }: {
   active: boolean;
   label: string;
+  tooltip?: string;
   onClick: () => void;
   children: React.ReactNode;
 }) {
@@ -335,6 +353,7 @@ function ToolbarButton({
       type="button"
       aria-label={label}
       aria-pressed={active}
+      title={tooltip ?? label}
       onClick={onClick}
       className={cn(
         'flex h-7 w-7 items-center justify-center rounded transition-colors',
