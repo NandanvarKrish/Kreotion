@@ -107,3 +107,31 @@ export function isSafeLinkUrl(rawUrl: string): boolean {
     return false;
   }
 }
+
+/**
+ * Normalizes and validates user-entered external URLs.
+ * Supports explicit http(s)/mailto URLs and bare hostnames (e.g. "openai.com"),
+ * while rejecting javascript:, data:, vbscript:, file:, and malformed inputs.
+ */
+export function normalizeExternalLinkUrl(rawUrl: string): string | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed || /\s/.test(trimmed)) return null;
+
+  // Reject any explicit dangerous or unsupported scheme immediately
+  const schemeMatch = trimmed.match(/^([a-zA-Z][a-zA-Z0-9+.-]*):/);
+  if (schemeMatch) {
+    const scheme = (schemeMatch[1] ?? '').toLowerCase();
+    if (scheme !== 'http' && scheme !== 'https' && scheme !== 'mailto') {
+      return null;
+    }
+    return isSafeLinkUrl(trimmed) ? trimmed : null;
+  }
+
+  // Allow bare domains like "openai.com/docs" by defaulting to https://
+  if (/^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(?:[/:?#].*)?$/.test(trimmed)) {
+    const withHttps = `https://${trimmed}`;
+    return isSafeLinkUrl(withHttps) ? withHttps : null;
+  }
+
+  return null;
+}

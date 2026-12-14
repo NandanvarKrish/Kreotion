@@ -24,7 +24,10 @@ export const SlashCommandMenu = React.forwardRef<
   }, [items]);
 
   React.useEffect(() => {
-    itemRefs.current[selectedIndex]?.scrollIntoView({ block: 'nearest' });
+    const el = itemRefs.current[selectedIndex];
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ block: 'nearest' });
+    }
   }, [selectedIndex]);
 
   React.useImperativeHandle(ref, () => ({

@@ -1,6 +1,7 @@
 import * as React from 'react';
 import {
   ChevronRight,
+  Command,
   Copy,
   Menu,
   Moon,
@@ -9,6 +10,7 @@ import {
   Search,
   Star,
   Sun,
+  Timer,
   Trash2,
 } from 'lucide-react';
 import type { PageNode, WorkspaceSummary } from '@kreotion/shared';
@@ -27,6 +29,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { PageIcon } from '@/features/shell/components/PageIcon';
+import { useProductivityStore } from '@/stores/productivity.store';
 import { useShellStore } from '@/stores/shell.store';
 import { useThemeStore } from '@/stores/theme.store';
 import { cn, formatRelativeTime } from '@/lib/utils';
@@ -54,6 +57,11 @@ export function TopBar({
   const toggleSidebar = useShellStore((s) => s.toggleSidebar);
   const setMobileSidebarOpen = useShellStore((s) => s.setMobileSidebarOpen);
   const setSearchOpen = useShellStore((s) => s.setSearchOpen);
+  const setCommandPaletteOpen = useShellStore((s) => s.setCommandPaletteOpen);
+  const timerStatus = useProductivityStore((s) => s.status);
+  const timerMode = useProductivityStore((s) => s.mode);
+  const remainingSeconds = useProductivityStore((s) => s.remainingSeconds);
+  const openTimer = useProductivityStore((s) => s.openTimer);
   const resolvedTheme = useThemeStore((s) => s.resolvedTheme);
   const setPreference = useThemeStore((s) => s.setPreference);
 
@@ -121,6 +129,18 @@ export function TopBar({
             <span className="truncate rounded px-1.5 py-0.5 font-medium text-foreground">
               Inbox
             </span>
+          )}
+
+          {activeRoute.kind === 'tasks' && (
+            <button
+              type="button"
+              onClick={() => {
+                navigate({ kind: 'tasks' });
+              }}
+              className="truncate rounded px-1.5 py-0.5 font-medium text-foreground hover:bg-surface-hover"
+            >
+              {activeWorkspace.name} / Tasks
+            </button>
           )}
 
           {activeRoute.kind === 'page' &&
@@ -217,18 +237,55 @@ export function TopBar({
           </>
         )}
 
+        {(timerStatus === 'running' || timerStatus === 'paused') && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-7 gap-1.5 px-2 font-mono text-xs text-foreground"
+            onClick={() => {
+              openTimer(timerMode);
+            }}
+            aria-label="Open active timer"
+          >
+            <Timer className={cn('h-3.5 w-3.5 text-accent', timerStatus === 'running' && 'animate-pulse')} />
+            <span>
+              {String(Math.floor(remainingSeconds / 60)).padStart(2, '0')}:
+              {String(remainingSeconds % 60).padStart(2, '0')}
+            </span>
+          </Button>
+        )}
+
         <Button
           variant="outline"
           size="sm"
           className="hidden h-7 gap-2 px-2.5 text-xs text-muted-foreground sm:inline-flex"
           onClick={() => {
-            setSearchOpen(true);
+            setCommandPaletteOpen(true);
           }}
+          aria-label="Open command palette"
         >
-          <Search className="h-3.5 w-3.5" />
-          <span>Search</span>
+          <Command className="h-3.5 w-3.5" />
+          <span>Commands</span>
           <Kbd className="h-4 px-1 text-[10px]">⌘K</Kbd>
         </Button>
+
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              onClick={() => {
+                setSearchOpen(true);
+              }}
+              aria-label="Open global search"
+            >
+              <Search className="h-4 w-4 text-muted-foreground" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>
+            Global search <Kbd className="ml-1">⌘⇧F</Kbd>
+          </TooltipContent>
+        </Tooltip>
 
         <Tooltip>
           <TooltipTrigger asChild>

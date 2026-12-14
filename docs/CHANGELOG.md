@@ -8,6 +8,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Simple Task Manager (`All`, `Today`, `Upcoming`, `Completed` + Dashboard Integration) (2026-12-15)
+#### Added / Improved
+- Replaced the lightweight task modal with a full local-first Task Manager (`apps/web/src/features/productivity/TasksView.tsx`, `hooks/useWorkspaceTasks.ts`, Sidebar `Tasks` item, `/api/workspaces/:id/tasks` REST endpoints) backed by `Workspaces/<Name>/Databases/tasks.json` + SQLite `workspace_tasks` and interoperable with inline Markdown checklists (`Pages/**/*.md` `- [ ]` / `- [x]`) via `markdown_task_meta` without duplicating conflicting sources of truth.
+- Added support for task title, optional description, completion toggle, `Low`/`Medium`/`High` priority, optional due date, linked workspace page (gracefully clearing stale page links on page trash/delete), creation/update timestamps, sorting/filtering, task detail dialog, and confirmed deletion.
+- Connected `HomeDashboard` (`Tasks overview` section) to live `Due today`, `Overdue`, `Upcoming`, and `Completed` counts plus interactive Today/Overdue completion checkboxes.
+
+### Keyboard-Driven Command Palette & Productivity Tools (2026-12-15)
+#### Added / Improved
+- Implemented centralized command registry (`apps/web/src/features/commands/command-registry.ts`) powering `CommandPaletteDialog` (`Cmd/Ctrl + K` without Shift to preserve `Cmd/Ctrl + Shift + K` editor hyperlink shortcut), featuring grouped `Navigation`, `Page`, `Editor` (strictly context-gated when an editable `BlockEditor` is mounted), and `Productivity` commands, partial/case-insensitive search, arrow-key navigation, `Enter` execution, `Escape` close, and `<Kbd>` shortcut hints.
+- Connected `BlockEditor` to `useEditorActionsStore` (`apps/web/src/stores/editor-actions.store.ts`) so `Insert heading`, `Insert code block`, `Insert checklist`, `Insert table`, and `Insert hyperlink` execute directly on the active Tiptap editor.
+- Added real local-first Productivity tools wired to the Command Palette: `TaskManagerDialog` (`GET/POST /api/workspaces/:id/tasks`, `POST /api/workspaces/:id/tasks/toggle`) syncing real Markdown `taskList` items across `.md` files and SQLite, plus persistent `ProductivityTimerDialog` (`Focus Timer` and `Pomodoro Timer`) backed by `useProductivityStore` with a live TopBar countdown pill.
+- Updated Global Search shortcut to `Cmd/Ctrl + Shift + F` (alongside Sidebar `Quick search` and TopBar search button) so Command Palette (`Cmd/Ctrl + K`) and Hyperlink (`Cmd/Ctrl + Shift + K`) operate without shortcut conflicts.
+
+### Global Full-Content Search System (SQLite FTS5 + Cross-Workspace) (2026-12-15)
+#### Added / Improved
+- Upgraded `pages_fts` in `apps/api/src/vault/vault-sqlite.ts` to index `title`, `file_path` (filenames and folder names), `workspace_name`, `tags_text` (tags + frontmatter metadata), and `body_text` (headings, paragraphs, lists, code blocks) with automatic schema migration and FTS backfill on startup.
+- Implemented `searchPagesGlobal`, `querySearchIndex`, and `rebuildSearchIndex` in `apps/api/src/vault/vault-service.ts` supporting multi-word, case-insensitive, and partial-word substring matching, disk-file verification (preventing stale missing-file hits), live incremental updates across edit/rename/move/tag/workspace mutations, and REST endpoints (`GET /api/search`, `POST /api/search/rebuild`).
+- Upgraded `SearchCommandDialog` (`apps/web/src/features/shell/components/SearchCommandDialog.tsx`) with 150ms debounced queries, All Workspaces / Current Workspace scope switcher, workspace grouping, highlighted `<mark>` terms in titles and snippets, matched-source badges, result counts, loading/empty/error states, cross-workspace page opening (`openPageInWorkspace`), and one-click index rebuild (plus rebuild control in `VaultSettingsPanel`).
+
+### Persistent Recent Pages Activity Tracking (2026-12-15)
+#### Added / Improved
+- Added `RecentPageEntrySchema` in `packages/shared/src/schemas/vault.schema.ts` and `recent_pages` SQLite table in `apps/api/src/vault/vault-sqlite.ts` storing lightweight page/workspace references + `last_opened_at` timestamps (zero Markdown duplication, deduplicated by `page_id` upsert).
+- Added `recordPageOpen`, `listRecentPages`, `removeRecentPage`, and `clearRecentPages` to `KreotionVaultService` (`apps/api/src/vault/vault-service.ts`), synced cleanly with `.kreotion/metadata/recent-activity.json` for restart/rebuild durability and automatic pruning of trashed or missing-file pages.
+- Exposed REST endpoints (`POST /api/pages/:id/open`, `GET /api/workspaces/:id/recent`, `DELETE /api/workspaces/:id/recent/:pageId`, `DELETE /api/workspaces/:id/recent`) in `apps/api/src/server.ts`.
+- Connected real recent visit tracking in `PageViewShell`, added `SidebarRecentSection` (`apps/web/src/features/shell/components/SidebarRecentSection.tsx`), and wired `HomeDashboard` `"Recently visited"` to live recent-open activity with workspace/folder location context (`formatPageLocation`), individual entry removal, and confirmed clear-history dialog.
+
+### Complete Tags System (YAML Frontmatter + Derived Index) (2026-12-15)
+#### Added / Improved
+- Added shared tag normalization, deduplication, and YAML frontmatter read/write helpers in `packages/shared/src/utils/tags.ts` along with Zod contracts (`WorkspaceTagSummarySchema`, `CreateWorkspaceTagRequestSchema`, `RenameWorkspaceTagRequestSchema`, `DeleteWorkspaceTagRequestSchema`, optional `PageNode.tags`, and `UpdatePageRequest.tags`).
+- Added derived SQLite `page_tags` index in `apps/api/src/vault/vault-sqlite.ts`, synced directly from Markdown YAML frontmatter during vault reconciliation, page updates, and Obsidian/Markdown imports (`vault-service.ts`, `vault-import.ts`) with REST endpoints (`GET/POST/PATCH/DELETE /api/workspaces/:id/tags`, `?tags=` filter on `/api/workspaces/:id/pages`).
+- Implemented global tag creation (`workspace.json` catalog), global rename and safe delete rewriting affected `.md` frontmatter cleanly without disturbing unrelated metadata or note content.
+- Built `SidebarTagsSection` (`apps/web/src/features/shell/components/SidebarTagsSection.tsx`) for sidebar tag listing with live page counts, multi-tag AND filtering, inline creation/rename, confirmation dialog on delete, and filtered matching pages view, plus `PageTagsEditor` (`apps/web/src/features/navigation/components/PageTagsEditor.tsx`) inside `PageViewShell` and tag pills/filter strip in `HomeDashboard`.
+
+### External Hyperlinks & Security Hardening (2026-12-15)
+#### Added / Improved
+- Added `HyperlinkDialog` (`Link text`, `URL`, `Apply`, `Cancel`, `Remove link`) and floating `LinkActionPopover` (`Open`, `Copy URL`, `Edit`, `Remove`) in `apps/web/src/features/editor/components/HyperlinkDialog.tsx` + `utils/hyperlink.ts`, accessible from the top editor toolbar (`Link`), `EditorBubbleMenu`, `/` slash commands (`Hyperlink`), and `⌘⇧K`.
+- Added `normalizeExternalLinkUrl()` in `packages/shared/src/schemas/editor.schema.ts` and upgraded `markdown-codec.ts` link parsing/serialization to handle parentheses (`Markdown_(software)`), query parameters, formatted link wrappers (`**[OpenAI](https://openai.com)**`), and explicit blocking of `javascript:`, `data:`, and `vbscript:` schemes.
+
 ### Advanced Markdown Editor & Code Block Upgrade (2026-12-14)
 #### Added / Improved
 - Upgraded `CodeBlockView` (`apps/web/src/features/editor/views/CodeBlockView.tsx` + `utils/code-languages.ts`) with full language support (`Python`, `JavaScript`, `TypeScript`, `Java`, `C`, `C++`, `HTML`, `CSS`, `JSON`, `SQL`, `Bash`, `Rust`, `Go`, `Markdown`, `YAML`, `Plain text`), alias normalization, fallback preservation for unsupported languages, and one-click clipboard copy.

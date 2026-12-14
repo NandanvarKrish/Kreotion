@@ -6,7 +6,11 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/common/EmptyState';
 import { ErrorBoundary } from '@/components/common/ErrorBoundary';
 import { useNotifications } from '@/features/collaboration/hooks/useNotifications';
+import { CommandPaletteDialog } from '@/features/commands/CommandPaletteDialog';
 import { useWorkspacePages } from '@/features/navigation/hooks/useWorkspacePages';
+import { useWorkspaceTasks } from '@/features/productivity/hooks/useWorkspaceTasks';
+import { ProductivityTimerDialog } from '@/features/productivity/ProductivityTimerDialog';
+import { TasksView } from '@/features/productivity/TasksView';
 import { HomeDashboard } from '@/features/shell/components/HomeDashboard';
 import { InboxView } from '@/features/shell/components/InboxView';
 import { PageViewShell } from '@/features/shell/components/PageViewShell';
@@ -26,6 +30,7 @@ export function AppShell() {
   const mobileSidebarOpen = useShellStore((s) => s.mobileSidebarOpen);
   const setMobileSidebarOpen = useShellStore((s) => s.setMobileSidebarOpen);
   const setSearchOpen = useShellStore((s) => s.setSearchOpen);
+  const setCommandPaletteOpen = useShellStore((s) => s.setCommandPaletteOpen);
   const toggleSidebar = useShellStore((s) => s.toggleSidebar);
   const activeRoute = useShellStore((s) => s.activeRoute);
   const syncResolvedTheme = useThemeStore((s) => s.syncResolvedTheme);
@@ -33,12 +38,16 @@ export function AppShell() {
   const workspaceQuery = useWorkspaces();
   const activeWorkspace = workspaceQuery.activeWorkspace;
   const pageQuery = useWorkspacePages(activeWorkspace?.id ?? null);
+  const taskQuery = useWorkspaceTasks(activeWorkspace?.id ?? null);
   const notificationQuery = useNotifications(activeWorkspace?.id ?? null);
 
   // Sync system theme changes live when preference === 'system'
   React.useEffect(() => {
     if (typeof window.matchMedia !== 'function') return;
-    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const media = window.matchMedia('(prefers-color-scheme: dark)') as
+      | MediaQueryList
+      | undefined;
+    if (!media || typeof media.addEventListener !== 'function') return;
     const handler = () => {
       syncResolvedTheme();
     };
@@ -48,11 +57,19 @@ export function AppShell() {
     };
   }, [syncResolvedTheme]);
 
-  // Global keyboard shortcuts: Cmd/Ctrl + K (Search) and Cmd/Ctrl + \ (Sidebar)
+  // Global keyboard shortcuts:
+  // - Cmd/Ctrl + K (Command Palette; skips Shift+K so editor Hyperlink keeps Cmd+Shift+K)
+  // - Cmd/Ctrl + Shift + F (Global Search)
+  // - Cmd/Ctrl + \ (Sidebar)
   React.useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey)) return;
-      if (e.key.toLowerCase() === 'k') {
+      const lower = e.key.toLowerCase();
+      if (lower === 'k' && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        const current = useShellStore.getState().commandPaletteOpen;
+        setCommandPaletteOpen(!current);
+      } else if (lower === 'f' && e.shiftKey && !e.altKey) {
         e.preventDefault();
         setSearchOpen(true);
       } else if (e.key === '\\') {
@@ -64,7 +81,7 @@ export function AppShell() {
     return () => {
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [setSearchOpen, toggleSidebar]);
+  }, [setCommandPaletteOpen, setSearchOpen, toggleSidebar]);
 
   if (workspaceQuery.isLoading) {
     return (
@@ -152,6 +169,14 @@ export function AppShell() {
             pageActions={pageTreeActions}
             onRestorePage={pageQuery.restorePageFromTrash}
             onPermanentlyDeletePage={pageQuery.permanentlyDeletePage}
+            tags={pageQuery.workspaceTags}
+            onCreateTag={pageQuery.createTag}
+            onRenameTag={pageQuery.renameTag}
+            onDeleteTag={pageQuery.deleteTag}
+            recentVisitedPages={pageQuery.recentVisitedPages}
+            onRemoveRecentPage={pageQuery.removeRecentPage}
+            onClearRecentPages={pageQuery.clearRecentPages}
+            openTaskCount={taskQuery.openTasks.length}
           />
         </div>
       </div>
@@ -173,6 +198,14 @@ export function AppShell() {
             pageActions={pageTreeActions}
             onRestorePage={pageQuery.restorePageFromTrash}
             onPermanentlyDeletePage={pageQuery.permanentlyDeletePage}
+            tags={pageQuery.workspaceTags}
+            onCreateTag={pageQuery.createTag}
+            onRenameTag={pageQuery.renameTag}
+            onDeleteTag={pageQuery.deleteTag}
+            recentVisitedPages={pageQuery.recentVisitedPages}
+            onRemoveRecentPage={pageQuery.removeRecentPage}
+            onClearRecentPages={pageQuery.clearRecentPages}
+            openTaskCount={taskQuery.openTasks.length}
           />
         </SheetContent>
       </Sheet>
@@ -193,6 +226,7 @@ export function AppShell() {
               <HomeDashboard
                 activeWorkspace={activeWorkspace}
                 recentPages={pageQuery.recentPages}
+                recentVisitedPages={pageQuery.recentVisitedPages}
                 favoritePages={pageQuery.favoritePages}
                 isLoading={pageQuery.isLoading}
                 error={pageQuery.error}
@@ -201,6 +235,33 @@ export function AppShell() {
                 }}
                 onCreatePage={pageQuery.createPage}
                 onToggleFavorite={pageQuery.toggleFavorite}
+                onRemoveRecentPage={pageQuery.removeRecentPage}
+                onClearRecentPages={pageQuery.clearRecentPages}
+                tasks={taskQuery.tasks}
+                dueTodayTasks={taskQuery.dueTodayTasks}
+                overdueTasks={taskQuery.overdueTasks}
+                upcomingTasks={taskQuery.upcomingTasks}
+                completedTasks={taskQuery.completedTasks}
+                onToggleTask={taskQuery.toggleTask}
+              />
+            )}
+            {activeRoute.kind === 'tasks' && (
+              <TasksView
+                activeWorkspace={activeWorkspace}
+                activePages={pageQuery.activePages}
+                tasks={taskQuery.tasks}
+                todayTasks={taskQuery.todayTasks}
+                upcomingTasks={taskQuery.upcomingTasks}
+                completedTasks={taskQuery.completedTasks}
+                isLoading={taskQuery.isLoading}
+                error={taskQuery.error}
+                onRetry={() => {
+                  void taskQuery.refetch();
+                }}
+                onCreateTask={taskQuery.createTask}
+                onUpdateTask={taskQuery.updateTask}
+                onToggleTask={taskQuery.toggleTask}
+                onDeleteTask={taskQuery.deleteTask}
               />
             )}
             {activeRoute.kind === 'inbox' && (
@@ -224,6 +285,9 @@ export function AppShell() {
                 getPageAncestors={pageQuery.getPageAncestors}
                 onRenamePage={pageQuery.renamePage}
                 onCreatePage={pageQuery.createPage}
+                workspaceTags={pageQuery.workspaceTags}
+                onUpdatePageTags={pageQuery.updatePageTags}
+                onRecordPageOpen={pageQuery.recordPageOpen}
               />
             )}
           </ErrorBoundary>
@@ -231,11 +295,23 @@ export function AppShell() {
       </div>
 
       {/* Global Shell Modals */}
+      <CommandPaletteDialog
+        activeWorkspace={activeWorkspace}
+        workspaces={workspaceQuery.workspaces}
+        activePages={pageQuery.activePages}
+        favoritePages={pageQuery.favoritePages}
+        recentVisitedPages={pageQuery.recentVisitedPages}
+        onSwitchWorkspace={workspaceQuery.switchActiveWorkspace}
+        onCreatePage={pageQuery.createPage}
+        onDuplicatePage={pageQuery.duplicatePage}
+        onToggleFavorite={pageQuery.toggleFavorite}
+      />
       <SearchCommandDialog
         activeWorkspace={activeWorkspace}
         recentPages={pageQuery.recentPages}
         onCreatePage={pageQuery.createPage}
       />
+      <ProductivityTimerDialog />
       <SettingsDialog
         activeWorkspace={activeWorkspace}
         vaultInfo={workspaceQuery.vaultInfo}

@@ -1,15 +1,29 @@
 import * as React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { PageNode, PageVisibility } from '@kreotion/shared';
 import {
+  normalizeTagName,
+  type PageNode,
+  type PageVisibility,
+  type RecentPageEntry,
+} from '@kreotion/shared';
+import {
+  clearRecentPagesRecord,
   createPageRecord,
+  createWorkspaceTagRecord,
+  deleteWorkspaceTagRecord,
   duplicatePageRecord,
+  fetchRecentPages,
   fetchWorkspacePages,
+  fetchWorkspaceTags,
   movePageToTrashRecord,
   permanentlyDeletePageRecord,
+  recordPageOpenRecord,
+  removeRecentPageRecord,
   renamePageRecord,
+  renameWorkspaceTagRecord,
   restorePageFromTrashRecord,
   togglePageFavoriteRecord,
+  updatePageTagsRecord,
 } from '@/features/navigation/services/pages.service';
 import { useShellStore } from '@/stores/shell.store';
 
@@ -17,11 +31,21 @@ export const pageKeys = {
   workspace: (workspaceId: string) => ['pages', workspaceId] as const,
 };
 
+export const tagKeys = {
+  workspace: (workspaceId: string) => ['tags', workspaceId] as const,
+};
+
+export const recentKeys = {
+  workspace: (workspaceId: string) => ['recent', workspaceId] as const,
+};
+
 export function useWorkspacePages(workspaceId: string | null) {
   const queryClient = useQueryClient();
   const navigate = useShellStore((s) => s.navigate);
   const activeRoute = useShellStore((s) => s.activeRoute);
   const setPageExpanded = useShellStore((s) => s.setPageExpanded);
+  const selectedTags = useShellStore((s) => s.selectedTags);
+  const setSelectedTags = useShellStore((s) => s.setSelectedTags);
 
   const query = useQuery({
     queryKey: pageKeys.workspace(workspaceId ?? 'none'),
@@ -35,7 +59,33 @@ export function useWorkspacePages(workspaceId: string | null) {
     retry: false,
   });
 
+  const tagsQuery = useQuery({
+    queryKey: tagKeys.workspace(workspaceId ?? 'none'),
+    queryFn: () => {
+      if (!workspaceId) {
+        throw new Error('Workspace ID is required');
+      }
+      return fetchWorkspaceTags(workspaceId);
+    },
+    enabled: Boolean(workspaceId),
+    retry: false,
+  });
+
+  const recentQuery = useQuery({
+    queryKey: recentKeys.workspace(workspaceId ?? 'none'),
+    queryFn: () => {
+      if (!workspaceId) {
+        throw new Error('Workspace ID is required');
+      }
+      return fetchRecentPages(workspaceId);
+    },
+    enabled: Boolean(workspaceId),
+    retry: false,
+  });
+
   const pages = React.useMemo(() => query.data ?? [], [query.data]);
+  const workspaceTags = React.useMemo(() => tagsQuery.data ?? [], [tagsQuery.data]);
+  const recentVisitedPages = React.useMemo(() => recentQuery.data ?? [], [recentQuery.data]);
   const activePages = React.useMemo(() => pages.filter((p) => !p.isDeleted), [pages]);
   const trashedPages = React.useMemo(() => pages.filter((p) => p.isDeleted), [pages]);
   const favoritePages = React.useMemo(
@@ -53,6 +103,8 @@ export function useWorkspacePages(workspaceId: string | null) {
   const invalidate = React.useCallback(() => {
     if (workspaceId) {
       void queryClient.invalidateQueries({ queryKey: pageKeys.workspace(workspaceId) });
+      void queryClient.invalidateQueries({ queryKey: tagKeys.workspace(workspaceId) });
+      void queryClient.invalidateQueries({ queryKey: recentKeys.workspace(workspaceId) });
     }
   }, [queryClient, workspaceId]);
 
@@ -139,6 +191,105 @@ export function useWorkspacePages(workspaceId: string | null) {
     onSuccess: invalidate,
   });
 
+  const updatePageTagsMutation = useMutation({
+    mutationFn: ({ pageId, tags }: { pageId: string; tags: string[] }) =>
+      updatePageTagsRecord(pageId, tags),
+    onSuccess: invalidate,
+  });
+
+  const createTagMutation = useMutation({
+    mutationFn: (tag: string) => {
+      if (!workspaceId) throw new Error('Active workspace is required');
+      return createWorkspaceTagRecord(workspaceId, tag);
+    },
+    onSuccess: (updated) => {
+      if (workspaceId) {
+        queryClient.setQueryData(tagKeys.workspace(workspaceId), updated);
+      }
+    },
+  });
+
+  const renameTagMutation = useMutation({
+    mutationFn: ({ oldTag, newTag }: { oldTag: string; newTag: string }) => {
+      if (!workspaceId) throw new Error('Active workspace is required');
+      return renameWorkspaceTagRecord(workspaceId, oldTag, newTag);
+    },
+    onSuccess: (updated, { oldTag, newTag }) => {
+      const normalizedOld = normalizeTagName(oldTag) ?? oldTag;
+      const normalizedNew = normalizeTagName(newTag) ?? newTag;
+      if (selectedTags.includes(normalizedOld)) {
+        const nextSelected = selectedTags.map((t) =>
+          t === normalizedOld ? normalizedNew : t,
+        );
+        setSelectedTags([...new Set(nextSelected)]);
+      }
+      if (workspaceId) {
+        queryClient.setQueryData(tagKeys.workspace(workspaceId), updated);
+      }
+      invalidate();
+    },
+  });
+
+  const deleteTagMutation = useMutation({
+    mutationFn: (tag: string) => {
+      if (!workspaceId) throw new Error('Active workspace is required');
+      return deleteWorkspaceTagRecord(workspaceId, tag);
+    },
+    onSuccess: (updated, deletedTag) => {
+      const normalizedDeleted = normalizeTagName(deletedTag) ?? deletedTag;
+      if (selectedTags.includes(normalizedDeleted)) {
+        setSelectedTags(selectedTags.filter((t) => t !== normalizedDeleted));
+      }
+      if (workspaceId) {
+        queryClient.setQueryData(tagKeys.workspace(workspaceId), updated);
+      }
+      invalidate();
+    },
+  });
+
+  const recordOpenMutation = useMutation({
+    mutationFn: (pageId: string) => recordPageOpenRecord(pageId),
+    onSuccess: (recorded) => {
+      queryClient.setQueryData<RecentPageEntry[]>(
+        recentKeys.workspace(recorded.workspaceId),
+        (prev) => {
+          const rest = (prev ?? []).filter((item) => item.pageId !== recorded.pageId);
+          return [recorded, ...rest].slice(0, 25);
+        },
+      );
+    },
+  });
+
+  const removeRecentMutation = useMutation({
+    mutationFn: (pageId: string) => {
+      if (!workspaceId) throw new Error('Active workspace is required');
+      return removeRecentPageRecord(workspaceId, pageId);
+    },
+    onSuccess: (updated) => {
+      if (workspaceId) {
+        queryClient.setQueryData(recentKeys.workspace(workspaceId), updated);
+      }
+    },
+  });
+
+  const clearRecentMutation = useMutation({
+    mutationFn: () => {
+      if (!workspaceId) throw new Error('Active workspace is required');
+      return clearRecentPagesRecord(workspaceId);
+    },
+    onSuccess: () => {
+      if (workspaceId) {
+        queryClient.setQueryData(recentKeys.workspace(workspaceId), []);
+      }
+    },
+  });
+
+  const recordOpenMutate = recordOpenMutation.mutateAsync;
+  const recordPageOpen = React.useCallback(
+    (pageId: string) => recordOpenMutate(pageId),
+    [recordOpenMutate],
+  );
+
   const getPageAncestors = React.useCallback(
     (pageId: string): PageNode[] => {
       const result: PageNode[] = [];
@@ -162,7 +313,11 @@ export function useWorkspacePages(workspaceId: string | null) {
     trashedPages,
     favoritePages,
     recentPages,
+    recentVisitedPages,
+    workspaceTags,
     isLoading: query.isLoading,
+    tagsLoading: tagsQuery.isLoading,
+    recentLoading: recentQuery.isLoading,
     error: query.error,
     refetch: query.refetch,
     createPage: createMutation.mutateAsync,
@@ -174,6 +329,15 @@ export function useWorkspacePages(workspaceId: string | null) {
     restorePageFromTrash: (pageId: string) => restoreMutation.mutateAsync(pageId),
     permanentlyDeletePage: (pageId: string) =>
       permanentDeleteMutation.mutateAsync(pageId),
+    updatePageTags: (pageId: string, tags: string[]) =>
+      updatePageTagsMutation.mutateAsync({ pageId, tags }),
+    createTag: (tag: string) => createTagMutation.mutateAsync(tag),
+    renameTag: (oldTag: string, newTag: string) =>
+      renameTagMutation.mutateAsync({ oldTag, newTag }),
+    deleteTag: (tag: string) => deleteTagMutation.mutateAsync(tag),
+    recordPageOpen,
+    removeRecentPage: (pageId: string) => removeRecentMutation.mutateAsync(pageId),
+    clearRecentPages: () => clearRecentMutation.mutateAsync(),
     getPageAncestors,
   };
 }

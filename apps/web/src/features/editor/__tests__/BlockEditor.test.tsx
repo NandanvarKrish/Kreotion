@@ -462,7 +462,7 @@ describe('Code Block, Callouts & Table Controls', () => {
           pageId: PAGE_ID,
           parentBlockId: null,
           type: 'codeBlock',
-          orderKey: 'V',
+          orderKey: 'a0',
           content: {
             content: [{ type: 'text', text: pythonCode }],
           },
@@ -481,7 +481,7 @@ describe('Code Block, Callouts & Table Controls', () => {
           pageId: PAGE_ID,
           parentBlockId: null,
           type: 'codeBlock',
-          orderKey: 'm',
+          orderKey: 'a1',
           content: {
             content: [{ type: 'text', text: 'const std = @import("std");' }],
           },
@@ -597,5 +597,127 @@ describe('Code Block, Callouts & Table Controls', () => {
     expect(calloutSelect.value).toBe('tip');
     fireEvent.change(calloutSelect, { target: { value: 'important' } });
     expect(calloutSelect.value).toBe('important');
+  });
+});
+
+describe('External Hyperlinks Workflow & Security', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.restoreAllMocks();
+    const fallbackRect = {
+      top: 0,
+      left: 0,
+      bottom: 16,
+      right: 100,
+      width: 100,
+      height: 16,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    } as DOMRect;
+    const rectList = Object.assign([fallbackRect], {
+      item: (idx: number) => (idx === 0 ? fallbackRect : null),
+    }) as DOMRectList;
+    Element.prototype.getClientRects = () => rectList;
+    Range.prototype.getClientRects = () => rectList;
+    Range.prototype.getBoundingClientRect = () => fallbackRect;
+  });
+
+  it('inserts an external link without selection, validates invalid URLs, edits/copies/opens, and removes link keeping text', async () => {
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: writeTextMock },
+      configurable: true,
+    });
+    const windowOpenSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+    const saveSpy = vi.spyOn(blocksService, 'savePageBlocks').mockResolvedValue({
+      newDocVersion: 2,
+      savedAt: new Date().toISOString(),
+    });
+
+    vi.spyOn(blocksService, 'fetchPageDocument').mockResolvedValue({
+      pageId: PAGE_ID,
+      docVersion: 1,
+      blocks: [],
+    });
+
+    renderWithProviders(
+      <BlockEditor
+        workspaceId={WORKSPACE_ID}
+        pageId={PAGE_ID}
+        editable={true}
+        members={TEST_MEMBERS}
+        pages={TEST_PAGES}
+        ancestors={TEST_PAGES}
+        onNavigatePage={vi.fn()}
+      />,
+    );
+
+    const toolbarLinkBtn = await screen.findByRole('button', {
+      name: 'Insert or edit hyperlink',
+    });
+    fireEvent.click(toolbarLinkBtn);
+
+    const textInput = await screen.findByLabelText('Link text');
+    const urlInput = screen.getByLabelText('URL');
+
+    // Reject javascript: XSS scheme
+    fireEvent.change(textInput, { target: { value: 'OpenAI' } });
+    fireEvent.change(urlInput, { target: { value: 'javascript:alert(1)' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/javascript:/i);
+
+    // Insert safe external HTTPS link
+    fireEvent.change(urlInput, { target: { value: 'https://openai.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+    const linkEl = await screen.findByText('OpenAI');
+    expect(linkEl.closest('a')).toHaveAttribute('href', 'https://openai.com');
+
+    await waitFor(
+      () => {
+        expect(saveSpy).toHaveBeenCalled();
+      },
+      { timeout: 2500 },
+    );
+
+    // Clicking external link reveals floating actions (Open, Copy, Edit, Remove)
+    fireEvent.click(linkEl);
+    const copyUrlBtn = await screen.findByRole('button', {
+      name: 'Copy link URL',
+    });
+    fireEvent.click(copyUrlBtn);
+    expect(writeTextMock).toHaveBeenCalledWith('https://openai.com');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open link' }));
+    expect(windowOpenSpy).toHaveBeenCalledWith(
+      'https://openai.com',
+      '_blank',
+      'noopener,noreferrer',
+    );
+
+    // Re-click to edit text and URL
+    fireEvent.click(linkEl);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit link' }));
+    const editText = await screen.findByLabelText<HTMLInputElement>('Link text');
+    const editUrl = screen.getByLabelText<HTMLInputElement>('URL');
+    expect(editText.value).toBe('OpenAI');
+    expect(editUrl.value).toBe('https://openai.com');
+
+    fireEvent.change(editText, { target: { value: 'OpenAI Platform' } });
+    fireEvent.change(editUrl, { target: { value: 'https://platform.openai.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+    const updatedLink = await screen.findByText('OpenAI Platform');
+    expect(updatedLink.closest('a')).toHaveAttribute(
+      'href',
+      'https://platform.openai.com',
+    );
+
+    // Remove link preserves text while removing anchor
+    fireEvent.click(updatedLink);
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove link' }));
+    expect(screen.getByText('OpenAI Platform').closest('a')).toBeNull();
   });
 });

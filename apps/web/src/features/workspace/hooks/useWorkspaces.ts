@@ -128,6 +128,9 @@ export function useWorkspaces() {
     mutationFn: (input: ObsidianImportRequest) => importObsidianVault(input),
     onSuccess: (res) => {
       invalidate();
+      void queryClient.invalidateQueries({ queryKey: ['pages', res.workspaceId] });
+      void queryClient.invalidateQueries({ queryKey: ['tags', res.workspaceId] });
+      void queryClient.invalidateQueries({ queryKey: ['recent', res.workspaceId] });
       setActiveWorkspaceId(res.workspaceId);
     },
   });
@@ -164,6 +167,8 @@ export function useWorkspaces() {
       invalidate();
       void queryClient.invalidateQueries({ queryKey: ['pages', res.workspaceId] });
       void queryClient.invalidateQueries({ queryKey: ['search', res.workspaceId] });
+      void queryClient.invalidateQueries({ queryKey: ['tags', res.workspaceId] });
+      void queryClient.invalidateQueries({ queryKey: ['recent', res.workspaceId] });
       setActiveWorkspaceId(res.workspaceId);
     },
   });

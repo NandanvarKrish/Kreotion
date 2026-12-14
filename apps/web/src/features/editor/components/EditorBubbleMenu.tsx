@@ -1,4 +1,4 @@
-import * as React from 'react';
+import type * as React from 'react';
 import type { Editor } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
 import {
@@ -14,11 +14,7 @@ import {
   Palette,
   Strikethrough,
   Underline,
-  Unlink,
 } from 'lucide-react';
-import { isSafeLinkUrl } from '@kreotion/shared';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 
@@ -42,33 +38,13 @@ const HIGHLIGHT_COLORS = [
 
 interface EditorBubbleMenuProps {
   editor: Editor;
+  onOpenHyperlink: () => void;
 }
 
-export function EditorBubbleMenu({ editor }: EditorBubbleMenuProps) {
-  const [linkUrl, setLinkUrl] = React.useState('');
-  const [linkOpen, setLinkOpen] = React.useState(false);
-
-  const openLinkEditor = (open: boolean) => {
-    setLinkOpen(open);
-    if (open) {
-      const currentHref = editor.getAttributes('link')['href'] as string | undefined;
-      setLinkUrl(currentHref ?? '');
-    }
-  };
-
-  const applyLink = (e: React.SyntheticEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const trimmed = linkUrl.trim();
-    if (!trimmed) {
-      editor.chain().focus().unsetLink().run();
-      setLinkOpen(false);
-      return;
-    }
-    if (!isSafeLinkUrl(trimmed)) return;
-    editor.chain().focus().setLink({ href: trimmed }).run();
-    setLinkOpen(false);
-  };
-
+export function EditorBubbleMenu({
+  editor,
+  onOpenHyperlink,
+}: EditorBubbleMenuProps) {
   return (
     <BubbleMenu
       editor={editor}
@@ -189,52 +165,15 @@ export function EditorBubbleMenu({ editor }: EditorBubbleMenuProps) {
 
         <div className="mx-0.5 h-4 w-px bg-border-subtle" />
 
-        {/* Link Popover */}
-        <Popover open={linkOpen} onOpenChange={openLinkEditor}>
-          <PopoverTrigger asChild>
-            <button
-              type="button"
-              aria-label="Hyperlink"
-              className={cn(
-                'flex h-7 w-7 items-center justify-center rounded transition-colors',
-                editor.isActive('link')
-                  ? 'bg-accent/15 text-accent'
-                  : 'text-muted-foreground hover:bg-surface-hover hover:text-foreground',
-              )}
-            >
-              <Link2 className="h-3.5 w-3.5" />
-            </button>
-          </PopoverTrigger>
-          <PopoverContent className="w-72 p-2.5">
-            <form onSubmit={applyLink} className="flex items-center gap-1.5">
-              <Input
-                value={linkUrl}
-                onChange={(e) => {
-                  setLinkUrl(e.target.value);
-                }}
-                placeholder="https://..."
-                className="h-7 flex-1 text-xs"
-              />
-              <Button type="submit" size="sm" className="h-7 px-2 text-xs">
-                Apply
-              </Button>
-              {editor.isActive('link') && (
-                <Button
-                  type="button"
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label="Remove link"
-                  onClick={() => {
-                    editor.chain().focus().unsetLink().run();
-                    setLinkOpen(false);
-                  }}
-                >
-                  <Unlink className="h-3.5 w-3.5" />
-                </Button>
-              )}
-            </form>
-          </PopoverContent>
-        </Popover>
+        {/* Hyperlink trigger */}
+        <ToolbarButton
+          active={editor.isActive('link')}
+          label="Hyperlink"
+          tooltip="Insert or edit hyperlink (⌘⇧K)"
+          onClick={onOpenHyperlink}
+        >
+          <Link2 className="h-3.5 w-3.5" />
+        </ToolbarButton>
 
         {/* Text Color */}
         <Popover>

@@ -6,6 +6,7 @@ import {
   generateOrderKeyBetween,
   generateSequentialOrderKeys,
   isSafeLinkUrl,
+  normalizeExternalLinkUrl,
   type BlockRecord,
 } from './index.js';
 
@@ -51,8 +52,13 @@ describe('@kreotion/shared block diff engine', () => {
     const b2 = baseBlock('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2', 'i', 'Second');
     const b3 = baseBlock('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3', 'o', 'Third');
 
-    const doc = blocksToProseMirrorDoc([b1, b2, b3]);
+    const doc = blocksToProseMirrorDoc([b3, b1, b2]);
     expect(doc.content?.length).toBe(3);
+    expect(doc.content?.map((n) => n.attrs?.['blockId'])).toEqual([
+      b1.id,
+      b2.id,
+      b3.id,
+    ]);
 
     const prevSnaps = blocksToSnapshots([b1, b2, b3]);
 
@@ -129,5 +135,16 @@ describe('@kreotion/shared block diff engine', () => {
     expect(isSafeLinkUrl('mailto:team@kreotion.app')).toBe(true);
     expect(isSafeLinkUrl('javascript:alert(1)')).toBe(false);
     expect(isSafeLinkUrl('data:text/html,<script>')).toBe(false);
+
+    expect(normalizeExternalLinkUrl('https://openai.com')).toBe('https://openai.com');
+    expect(normalizeExternalLinkUrl('openai.com/docs?a=1&b=2')).toBe(
+      'https://openai.com/docs?a=1&b=2',
+    );
+    expect(normalizeExternalLinkUrl('mailto:dev@kreotion.app')).toBe(
+      'mailto:dev@kreotion.app',
+    );
+    expect(normalizeExternalLinkUrl('javascript:alert(1)')).toBeNull();
+    expect(normalizeExternalLinkUrl('data:text/html,hi')).toBeNull();
+    expect(normalizeExternalLinkUrl('not a url with spaces')).toBeNull();
   });
 });

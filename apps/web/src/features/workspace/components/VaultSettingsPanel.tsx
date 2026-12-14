@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
   CheckCircle2,
@@ -7,7 +8,9 @@ import {
   FolderOpen,
   HardDrive,
   Loader2,
+  RefreshCw,
 } from 'lucide-react';
+import { rebuildSearchIndexRecord } from '@/features/navigation/services/pages.service';
 import type {
   ObsidianImportRequest,
   ObsidianImportResult,
@@ -49,8 +52,10 @@ export function VaultSettingsPanel({
   const [obsidianSourcePath, setObsidianSourcePath] = React.useState('');
   const [obsidianWorkspaceName, setObsidianWorkspaceName] = React.useState('');
   const [exportTargetPath, setExportTargetPath] = React.useState('');
+  const [isRebuildingIndex, setIsRebuildingIndex] = React.useState(false);
   const [statusMsg, setStatusMsg] = React.useState<string | null>(null);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
+  const queryClient = useQueryClient();
 
   React.useEffect(() => {
     if (vaultInfo?.vaultRoot) {
@@ -112,6 +117,23 @@ export function VaultSettingsPanel({
       setErrorMsg(
         err instanceof Error ? err.message : 'Unable to export workspace',
       );
+    }
+  };
+
+  const handleRebuildIndex = async () => {
+    setErrorMsg(null);
+    setStatusMsg(null);
+    setIsRebuildingIndex(true);
+    try {
+      const res = await rebuildSearchIndexRecord();
+      void queryClient.invalidateQueries({ queryKey: ['search'] });
+      setStatusMsg(
+        `Search index rebuilt: ${String(res.indexedPages)} pages across ${String(res.workspaceCount)} workspace(s) in ${String(res.durationMs)}ms.`,
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to rebuild search index');
+    } finally {
+      setIsRebuildingIndex(false);
     }
   };
 
@@ -265,6 +287,33 @@ export function VaultSettingsPanel({
           </Button>
         </div>
       </form>
+
+      <Separator />
+
+      <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+        <div>
+          <div className="text-xs font-semibold text-foreground">
+            SQLite Full-Content Search Index
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Re-scan all workspace Markdown files, frontmatter tags, and code blocks into FTS5.
+          </p>
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={isRebuildingIndex}
+          onClick={() => {
+            void handleRebuildIndex();
+          }}
+        >
+          <RefreshCw
+            className={isRebuildingIndex ? 'h-3.5 w-3.5 animate-spin' : 'h-3.5 w-3.5'}
+          />
+          Rebuild search index
+        </Button>
+      </div>
     </div>
   );
 }

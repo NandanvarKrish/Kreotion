@@ -2,8 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   blocksToMarkdownBody,
   extractMarkdownReferences,
+  extractTagsFromFrontmatter,
   markdownToBlockRecords,
+  normalizeTagList,
+  normalizeTagName,
   parseYamlFrontmatter,
+  setTagsInFrontmatter,
   stringifyYamlFrontmatter,
 } from './index.js';
 
@@ -215,5 +219,86 @@ describe('YAML Frontmatter & Markdown Codec', () => {
     expect(serialized).toContain('~~~~markdown\n```js');
     expect(serialized).toContain('> [!TIP]');
     expect(serialized).toContain('> [!IMPORTANT]');
+  });
+
+  it('preserves external hyperlinks with special chars, lists, formatted wraps, and strips unsafe schemes', () => {
+    const md = [
+      'Visit **[OpenAI](https://openai.com)** and [Wiki](https://en.wikipedia.org/wiki/Markdown_(software)).',
+      '',
+      '- [Search](https://example.com/q?text=hello%20world&p=1#top)',
+      '- Bad [XSS](javascript:alert(1)) link',
+    ].join('\n');
+
+    let seq = 0;
+    const records = markdownToBlockRecords(md, {
+      workspaceId: '11111111-1111-4111-8111-111111111111',
+      pageId: '22222222-2222-4222-8222-222222222222',
+      createdAt: '2026-12-12T00:00:00.000Z',
+      updatedAt: '2026-12-12T00:00:00.000Z',
+      createUuid: () => `00000000-0000-4000-8000-0000000003${String(++seq).padStart(2, '0')}`,
+    });
+
+    const firstPara = records[0]?.content['content'] as Array<{
+      text?: string;
+      marks?: Array<{ type: string; attrs?: Record<string, unknown> }>;
+    }>;
+    const openAiNode = firstPara.find((n) => n.text === 'OpenAI');
+    expect(openAiNode?.marks?.map((m) => m.type).sort()).toEqual(['bold', 'link']);
+    expect(
+      openAiNode?.marks?.find((m) => m.type === 'link')?.attrs?.['href'],
+    ).toBe('https://openai.com');
+
+    const wikiNode = firstPara.find((n) => n.text === 'Wiki');
+    expect(
+      wikiNode?.marks?.find((m) => m.type === 'link')?.attrs?.['href'],
+    ).toBe('https://en.wikipedia.org/wiki/Markdown_(software)');
+
+    const roundTripped = blocksToMarkdownBody(records);
+    expect(roundTripped).toContain('**[OpenAI](https://openai.com)**');
+    expect(roundTripped).toContain(
+      '[Wiki](https://en.wikipedia.org/wiki/Markdown_(software))',
+    );
+    expect(roundTripped).toContain(
+      '- [Search](https://example.com/q?text=hello%20world&p=1#top)',
+    );
+    expect(roundTripped).not.toContain('javascript:');
+  });
+
+  it('normalizes, deduplicates, extracts, and preserves YAML frontmatter tags cleanly', () => {
+    expect(normalizeTagName('  #Machine Learning  ')).toBe('machine-learning');
+    expect(normalizeTagName('##Python')).toBe('python');
+    expect(normalizeTagName('   ')).toBeNull();
+
+    expect(
+      normalizeTagList(['Python', '#python', 'Machine Learning', 'MACHINE-LEARNING', '   ']),
+    ).toEqual(['python', 'machine-learning']);
+
+    const extracted = extractTagsFromFrontmatter({
+      tags: 'machine-learning, #Python, learning',
+      tag: 'python',
+      status: 'active',
+    });
+    expect(extracted).toEqual(['machine-learning', 'python', 'learning']);
+
+    const updatedFm = setTagsInFrontmatter(
+      {
+        title: 'ML Notes',
+        author: 'Ada',
+        tag: 'old',
+        tags: ['old'],
+      },
+      ['Machine Learning', '#Python', 'python'],
+    );
+    expect(updatedFm['title']).toBe('ML Notes');
+    expect(updatedFm['author']).toBe('Ada');
+    expect(updatedFm['tag']).toBeUndefined();
+    expect(updatedFm['tags']).toEqual(['machine-learning', 'python']);
+
+    const yaml = stringifyYamlFrontmatter(updatedFm, '# Body\n');
+    expect(yaml).toContain('tags:\n  - machine-learning\n  - python');
+
+    const clearedFm = setTagsInFrontmatter(updatedFm, []);
+    expect(clearedFm['tags']).toBeUndefined();
+    expect(clearedFm['author']).toBe('Ada');
   });
 });

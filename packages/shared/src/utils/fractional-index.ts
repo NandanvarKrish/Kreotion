@@ -1,7 +1,7 @@
 /**
- * Deterministic lexicographical fractional indexing for block & page ordering.
+ * Deterministic ASCII code-unit fractional indexing for block & page ordering.
  * Uses base-62 digits so keys sort identically under SQL `ORDER BY order_key ASC`
- * and JS `localeCompare` / code-unit comparison (`a < b`).
+ * and JS code-unit comparison (`a < b`). Do NOT use `localeCompare` on order keys.
  */
 
 const DIGITS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
@@ -53,6 +53,10 @@ export function generateOrderKeyBetween(
   }
 
   return `${a}${DIGITS[MID_INDEX] ?? 'V'}`;
+}
+
+export function compareOrderKeys(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 export function generateSequentialOrderKeys(count: number): string[] {

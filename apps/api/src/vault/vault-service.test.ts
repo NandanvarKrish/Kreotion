@@ -310,4 +310,442 @@ describe('Local-First Vault Storage Engine (Markdown + YAML + SQLite)', () => {
 
     service.close();
   });
+
+  it('persists tags in YAML frontmatter, supports global rename/delete, multi-tag filtering, Obsidian import, and restart reconstruction', async () => {
+    const vaultRoot = await makeTempDir('kreotion-tags-');
+    let service = await KreotionVaultService.open(vaultRoot);
+    const ws = await service.createWorkspace({ name: 'KnowledgeBase', description: '' });
+
+    // Create standalone tag in workspace catalog (count 0)
+    let tags = await service.createWorkspaceTag(ws.id, { tag: ' #Research ' });
+    expect(tags).toEqual([{ tag: 'research', pageCount: 0 }]);
+
+    // Import an Obsidian Markdown note with YAML frontmatter custom fields, tags, and inline #tag
+    const importResult = await service.executeMarkdownImport(ws.id, {
+      duplicateStrategy: 'skip',
+      hasObsidianConfig: true,
+      markdownFiles: [
+        {
+          relativePath: 'Machine Learning Notes.md',
+          content: [
+            '---',
+            'title: Machine Learning Notes',
+            'author: Ada Lovelace',
+            'status: draft',
+            'tags:',
+            '  - machine-learning',
+            '  - Python',
+            '---',
+            '',
+            'Neural networks overview #learning.',
+          ].join('\n'),
+        },
+      ],
+      attachments: [],
+    });
+    expect(importResult.createdCount).toBe(1);
+
+    // Create a second page and assign overlapping tags (with case/hash duplicate normalization)
+    const p2 = await service.createPage(ws.id, { title: 'Python Tooling' });
+    await service.updatePage(p2.id, {
+      tags: ['Python', '#python', 'Tooling'],
+    });
+
+    // Verify tag counts and derived multi-tag filtering
+    tags = await service.listWorkspaceTags(ws.id);
+    expect(tags).toEqual([
+      { tag: 'learning', pageCount: 1 },
+      { tag: 'machine-learning', pageCount: 1 },
+      { tag: 'python', pageCount: 2 },
+      { tag: 'research', pageCount: 0 },
+      { tag: 'tooling', pageCount: 1 },
+    ]);
+
+    const filteredPython = service.listPages(ws.id, ['python']);
+    expect(filteredPython.map((p) => p.title).sort()).toEqual([
+      'Machine Learning Notes',
+      'Python Tooling',
+    ]);
+
+    const filteredBoth = service.listPages(ws.id, ['python', 'machine-learning']);
+    expect(filteredBoth.map((p) => p.title)).toEqual(['Machine Learning Notes']);
+
+    // Check actual Markdown file preserves custom YAML frontmatter + Obsidian tags array + body
+    const mlMd = await fs.readFile(
+      path.join(vaultRoot, 'Workspaces', 'KnowledgeBase', 'Pages', 'Machine Learning Notes.md'),
+      'utf-8',
+    );
+    expect(mlMd).toContain('author: Ada Lovelace');
+    expect(mlMd).toContain('status: draft');
+    expect(mlMd).toContain('tags:\n  - machine-learning\n  - python\n  - learning');
+    expect(mlMd).toContain('Neural networks overview');
+
+    // Globally rename `python` -> `python3` across all workspace .md files
+    tags = await service.renameWorkspaceTag(ws.id, { oldTag: 'python', newTag: 'python3' });
+    expect(tags.find((t) => t.tag === 'python')).toBeUndefined();
+    expect(tags.find((t) => t.tag === 'python3')?.pageCount).toBe(2);
+
+    const mlMdAfterRename = await fs.readFile(
+      path.join(vaultRoot, 'Workspaces', 'KnowledgeBase', 'Pages', 'Machine Learning Notes.md'),
+      'utf-8',
+    );
+    expect(mlMdAfterRename).toContain('  - python3');
+    expect(mlMdAfterRename).not.toContain('  - python\n');
+    expect(mlMdAfterRename).toContain('author: Ada Lovelace');
+
+    // Globally delete `learning` safely across files
+    tags = await service.deleteWorkspaceTag(ws.id, 'learning');
+    expect(tags.find((t) => t.tag === 'learning')).toBeUndefined();
+
+    // Remove a single tag from Python Tooling
+    const updatedP2 = await service.updatePage(p2.id, { tags: ['python3'] });
+    expect(updatedP2.tags).toEqual(['python3']);
+
+    // Simulate app restart & even derived index rebuild: close and delete index.db, then reopen!
+    service.close();
+    await fs.rm(path.join(vaultRoot, '.kreotion', 'index.db'), { force: true });
+    service = await KreotionVaultService.open(vaultRoot);
+
+    const tagsAfterRestart = await service.listWorkspaceTags(ws.id);
+    expect(tagsAfterRestart).toEqual([
+      { tag: 'machine-learning', pageCount: 1 },
+      { tag: 'python3', pageCount: 2 },
+      { tag: 'research', pageCount: 0 },
+    ]);
+    const filteredAfterRestart = service.listPages(ws.id, ['python3', 'machine-learning']);
+    expect(filteredAfterRestart.map((p) => p.title)).toEqual(['Machine Learning Notes']);
+
+    service.close();
+  });
+
+  it('tracks recent page visits without duplicates, reflects renames/moves, prunes deleted/missing files, survives restart, and supports remove/clear', async () => {
+    const vaultRoot = await makeTempDir('kreotion-recent-');
+    let service = await KreotionVaultService.open(vaultRoot);
+    const ws = await service.createWorkspace({ name: 'RecentDocs', description: '' });
+
+    expect(await service.listRecentPages(ws.id)).toEqual([]);
+
+    const parent = await service.createPage(ws.id, { title: 'Engineering' });
+    const p1 = await service.createPage(ws.id, { title: 'Alpha Note' });
+    const p2 = await service.createPage(ws.id, { title: 'Beta Note' });
+
+    await service.recordPageOpen(p1.id);
+    await new Promise((r) => setTimeout(r, 15));
+    await service.recordPageOpen(p2.id);
+
+    let recent = await service.listRecentPages(ws.id);
+    expect(recent.map((r) => r.pageId)).toEqual([p2.id, p1.id]);
+
+    // Reopen p1 -> updates timestamp without duplicating entries
+    await new Promise((r) => setTimeout(r, 15));
+    await service.recordPageOpen(p1.id);
+    recent = await service.listRecentPages(ws.id);
+    expect(recent).toHaveLength(2);
+    expect(recent.map((r) => r.pageId)).toEqual([p1.id, p2.id]);
+    expect(recent[0]?.workspaceName).toBe('RecentDocs');
+
+    // Rename & move p1 under parent -> listRecentPages reflects updated title and filePath
+    await service.updatePage(p1.id, {
+      title: 'Alpha Renamed',
+      parentId: parent.id,
+    });
+    recent = await service.listRecentPages(ws.id);
+    expect(recent[0]?.title).toBe('Alpha Renamed');
+    expect(recent[0]?.filePath).toBe('Pages/Engineering/Alpha Renamed.md');
+
+    // Soft-delete p2 to Trash -> excluded from accessible recent pages
+    await service.updatePage(p2.id, { isDeleted: true });
+    recent = await service.listRecentPages(ws.id);
+    expect(recent.map((r) => r.pageId)).toEqual([p1.id]);
+
+    // Restore p2, then delete its underlying .md file on disk externally -> missing file is pruned cleanly
+    await service.updatePage(p2.id, { isDeleted: false });
+    await fs.rm(path.join(vaultRoot, 'Workspaces', 'RecentDocs', 'Pages', 'Beta Note.md'), {
+      force: true,
+    });
+    recent = await service.listRecentPages(ws.id);
+    expect(recent.map((r) => r.pageId)).toEqual([p1.id]);
+
+    // Delete index.db and reopen vault -> recent activity survives from metadata backup
+    service.close();
+    await fs.rm(path.join(vaultRoot, '.kreotion', 'index.db'), { force: true });
+    service = await KreotionVaultService.open(vaultRoot);
+
+    const afterRestart = await service.listRecentPages(ws.id);
+    expect(afterRestart.map((r) => r.title)).toEqual(['Alpha Renamed']);
+
+    // Remove individual entry and record new open, then clear all without deleting page files
+    expect(await service.removeRecentPage(ws.id, p1.id)).toEqual([]);
+    await service.recordPageOpen(parent.id);
+    expect((await service.listRecentPages(ws.id)).map((r) => r.pageId)).toEqual([parent.id]);
+
+    await service.clearRecentPages(ws.id);
+    expect(await service.listRecentPages(ws.id)).toEqual([]);
+
+    // Actual Markdown page on disk remains completely intact
+    expect(service.listPages(ws.id).some((p) => p.id === parent.id)).toBe(true);
+    service.close();
+  });
+
+  it('supports global multi-workspace full-content search across titles, filenames, folders, headings, code blocks, tags, updates, deletions, restarts, and index rebuilds', async () => {
+    const vaultRoot = await makeTempDir('kreotion-search-');
+    let service = await KreotionVaultService.open(vaultRoot);
+
+    const wsEng = await service.createWorkspace({ name: 'EngineeringVault', description: '' });
+    const wsOps = await service.createWorkspace({ name: 'OperationsVault', description: '' });
+
+    const folderPage = await service.createPage(wsEng.id, { title: 'Algorithms' });
+    const fibPage = await service.createPage(wsEng.id, {
+      title: 'Fibonacci Notes',
+      parentId: folderPage.id,
+    });
+    await service.updatePage(fibPage.id, { tags: ['python', 'recursion'] });
+
+    await service.savePageBlocks(fibPage.id, {
+      expectedDocVersion: 1,
+      deleteIds: [],
+      upserts: [
+        {
+          id: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd1',
+          parentBlockId: null,
+          type: 'heading',
+          orderKey: 'V',
+          content: {
+            type: 'heading',
+            attrs: { level: 2 },
+            content: [{ type: 'text', text: 'Memoized Sequence Computation' }],
+          },
+          props: {},
+          plainText: 'Memoized Sequence Computation',
+        },
+        {
+          id: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd2',
+          parentBlockId: null,
+          type: 'codeBlock',
+          orderKey: 'm',
+          content: {
+            type: 'codeBlock',
+            content: [
+              {
+                type: 'text',
+                text: 'def calculate_fibonacci(n):\n    return n if n < 2 else calculate_fibonacci(n - 1)',
+              },
+            ],
+          },
+          props: { language: 'python' },
+          plainText:
+            'def calculate_fibonacci(n):\n    return n if n < 2 else calculate_fibonacci(n - 1)',
+        },
+      ],
+    });
+
+    const opsPage = await service.createPage(wsOps.id, { title: 'Kubernetes Deployment' });
+    await service.savePageBlocks(opsPage.id, {
+      expectedDocVersion: 1,
+      deleteIds: [],
+      upserts: [
+        {
+          id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1',
+          parentBlockId: null,
+          type: 'paragraph',
+          orderKey: 'V',
+          content: {
+            type: 'paragraph',
+            content: [{ type: 'text', text: 'Zero-downtime rollout pipeline with python healthchecks.' }],
+          },
+          props: {},
+          plainText: 'Zero-downtime rollout pipeline with python healthchecks.',
+        },
+      ],
+    });
+
+    // 1. Search by filename & folder name
+    const byFilename = await service.searchPagesGlobal({ query: 'Fibonacci Notes.md' });
+    expect(byFilename.map((h) => h.pageId)).toEqual([fibPage.id]);
+    expect(byFilename[0]?.matchedIn).toContain('filename');
+
+    const byFolder = await service.searchPagesGlobal({ query: 'Algorithms' });
+    expect(byFolder.some((h) => h.pageId === fibPage.id)).toBe(true);
+
+    // 2. Search inside heading & code block content (not present in title)
+    const byCode = await service.searchPagesGlobal({ query: 'calculate_fibonacci' });
+    expect(byCode).toHaveLength(1);
+    expect(byCode[0]?.pageId).toBe(fibPage.id);
+    expect(byCode[0]?.snippet).toContain('<<KM>>');
+
+    const byHeading = await service.searchPagesGlobal({ query: 'memoized computation' });
+    expect(byHeading.map((h) => h.pageId)).toEqual([fibPage.id]);
+
+    // 3. Partial-word / substring case-insensitive matching
+    const partialMatch = await service.searchPagesGlobal({ query: 'Downtime' });
+    expect(partialMatch.map((h) => h.pageId)).toEqual([opsPage.id]);
+
+    // 4. Cross-workspace search & tag match without duplicate page results
+    const crossWs = await service.searchPagesGlobal({ query: 'python' });
+    expect(crossWs).toHaveLength(2);
+    expect(new Set(crossWs.map((h) => h.workspaceName))).toEqual(
+      new Set(['EngineeringVault', 'OperationsVault']),
+    );
+
+    // 5. Editing content updates search results immediately
+    await service.savePageBlocks(opsPage.id, {
+      expectedDocVersion: 2,
+      deleteIds: [],
+      upserts: [
+        {
+          id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1',
+          parentBlockId: null,
+          type: 'paragraph',
+          orderKey: 'V',
+          content: {
+            type: 'paragraph',
+            content: [{ type: 'text', text: 'Blue-green Kubernetes rollout with canary verification.' }],
+          },
+          props: {},
+          plainText: 'Blue-green Kubernetes rollout with canary verification.',
+        },
+      ],
+    });
+    expect(await service.searchPagesGlobal({ query: 'canary' })).toHaveLength(1);
+
+    // 6. Renaming & moving prevents stale title/path hits
+    await service.updatePage(fibPage.id, { title: 'Sequence Algorithms v2', parentId: null });
+    const afterRename = await service.searchPagesGlobal({ query: 'Fibonacci Notes' });
+    expect(afterRename).toHaveLength(0);
+    const newNameHits = await service.searchPagesGlobal({ query: 'Sequence Algorithms' });
+    expect(newNameHits.some((h) => h.pageId === fibPage.id)).toBe(true);
+
+    // 7. Trashing / missing disk files are excluded cleanly
+    await service.updatePage(opsPage.id, { isDeleted: true });
+    expect(await service.searchPagesGlobal({ query: 'canary' })).toHaveLength(0);
+    await service.updatePage(opsPage.id, { isDeleted: false });
+    await fs.rm(
+      path.join(vaultRoot, 'Workspaces', 'OperationsVault', 'Pages', 'Kubernetes Deployment.md'),
+      { force: true },
+    );
+    expect(await service.searchPagesGlobal({ query: 'canary' })).toHaveLength(0);
+
+    // 8. App restart & full search index rebuild from disk .md files
+    service.close();
+    await fs.rm(path.join(vaultRoot, '.kreotion', 'index.db'), { force: true });
+    service = await KreotionVaultService.open(vaultRoot);
+
+    const afterRestart = await service.searchPagesGlobal({ query: 'calculate_fibonacci' });
+    expect(afterRestart).toHaveLength(1);
+    expect(afterRestart[0]?.title).toBe('Sequence Algorithms v2');
+
+    const rebuildRes = await service.rebuildSearchIndex();
+    expect(rebuildRes.indexedPages).toBe(2);
+    expect(rebuildRes.workspaceCount).toBe(2);
+    expect(await service.searchPagesGlobal({ query: 'recursion' })).toHaveLength(1);
+
+    service.close();
+  });
+
+  it('creates, edits, completes, reopens, prioritizes, schedules, and persists standalone & Markdown tasks across restarts and page changes', async () => {
+    const vaultRoot = await makeTempDir('kreotion-tasks-');
+    let service = await KreotionVaultService.open(vaultRoot);
+    const ws = await service.createWorkspace({ name: 'TasksWS', description: '' });
+    const specPage = await service.createPage(ws.id, { title: 'Spec Sheet' });
+
+    // 1. Standalone task with full properties
+    let tasks = await service.createWorkspaceTask(ws.id, {
+      title: 'Ship command palette',
+      description: 'Verify keyboard shortcuts and empty states',
+      priority: 'high',
+      dueDate: '2026-12-20',
+      pageId: specPage.id,
+    });
+    expect(tasks).toHaveLength(1);
+    const standalone = tasks[0];
+    expect(standalone?.source).toBe('standalone');
+    expect(standalone?.priority).toBe('high');
+    expect(standalone?.dueDate).toBe('2026-12-20');
+    expect(standalone?.pageTitle).toBe('Spec Sheet');
+
+    // 2. Rename associated page -> standalone task keeps live pageTitle
+    await service.updatePage(specPage.id, { title: 'Spec v2' });
+    tasks = service.listWorkspaceTasks(ws.id);
+    expect(tasks[0]?.pageTitle).toBe('Spec v2');
+
+    // 3. Inline Markdown checklist task inside Spec v2
+    await service.savePageBlocks(specPage.id, {
+      expectedDocVersion: 1,
+      deleteIds: [],
+      upserts: [
+        {
+          id: 'ffffffff-ffff-4fff-8fff-fffffffffff1',
+          parentBlockId: null,
+          type: 'taskList',
+          orderKey: 'V',
+          content: {
+            type: 'taskList',
+            content: [
+              {
+                type: 'taskItem',
+                attrs: { checked: false },
+                content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Write tests' }] }],
+              },
+            ],
+          },
+          props: {},
+          plainText: 'Write tests',
+        },
+      ],
+    });
+
+    tasks = service.listWorkspaceTasks(ws.id);
+    const mdTask = tasks.find((t) => t.source === 'markdown');
+    expect(mdTask?.title).toBe('Write tests');
+
+    // Complete & update Markdown task metadata + title
+    if (mdTask) {
+      tasks = await service.updateWorkspaceTask(ws.id, mdTask.id, {
+        title: 'Write unit tests',
+        completed: true,
+        priority: 'low',
+        dueDate: '2026-12-25',
+      });
+    }
+    const mdFile = await fs.readFile(
+      path.join(vaultRoot, 'Workspaces', 'TasksWS', 'Pages', 'Spec v2.md'),
+      'utf-8',
+    );
+    expect(mdFile).toContain('- [x] Write unit tests');
+
+    // Edit, complete, and reopen standalone task
+    if (standalone) {
+      await service.updateWorkspaceTask(ws.id, standalone.id, {
+        completed: true,
+        priority: 'medium',
+      });
+      await service.updateWorkspaceTask(ws.id, standalone.id, {
+        completed: false,
+        description: 'Reopened after QA',
+      });
+    }
+
+    // Delete/trash associated page -> standalone task remains intact with cleared page link; md task hidden
+    await service.updatePage(specPage.id, { isDeleted: true });
+    tasks = service.listWorkspaceTasks(ws.id);
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0]?.pageId).toBeNull();
+    expect(tasks[0]?.pageTitle).toBeNull();
+
+    // Delete index.db and restart -> standalone tasks & meta survive from Databases/tasks.json
+    service.close();
+    await fs.rm(path.join(vaultRoot, '.kreotion', 'index.db'), { force: true });
+    service = await KreotionVaultService.open(vaultRoot);
+
+    const afterRestart = service.listWorkspaceTasks(ws.id);
+    expect(afterRestart).toHaveLength(1);
+    expect(afterRestart[0]?.title).toBe('Ship command palette');
+    expect(afterRestart[0]?.description).toBe('Reopened after QA');
+
+    // Delete standalone task cleanly
+    if (afterRestart[0]) {
+      expect(await service.deleteWorkspaceTask(ws.id, afterRestart[0].id)).toEqual([]);
+    }
+    service.close();
+  });
 });

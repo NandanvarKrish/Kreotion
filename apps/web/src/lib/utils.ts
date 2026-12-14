@@ -26,3 +26,17 @@ export function formatRelativeTime(isoDate: string): string {
     new Date(isoDate),
   );
 }
+
+/**
+ * Format workspace + nested folder location context from a vault-relative file path.
+ * E.g. `Pages/Engineering/Spec.md` in workspace `Core` -> `Core / Engineering`.
+ */
+export function formatPageLocation(filePath: string, workspaceName: string): string {
+  const clean = filePath.replace(/^Pages\/?/, '');
+  const parts = clean.split('/').filter(Boolean);
+  if (parts.length <= 1) {
+    return workspaceName;
+  }
+  const folderTrail = parts.slice(0, -1).join(' / ');
+  return `${workspaceName} / ${folderTrail}`;
+}

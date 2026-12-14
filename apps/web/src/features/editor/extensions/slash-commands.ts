@@ -12,6 +12,7 @@ import {
   Heading3,
   Image,
   Lightbulb,
+  Link2,
   List,
   ListOrdered,
   ListTree,
@@ -125,6 +126,20 @@ export const SLASH_COMMAND_ITEMS: SlashCommandItem[] = [
     icon: Minus,
     execute: ({ editor, range }) => {
       editor.chain().focus().deleteRange(range).setHorizontalRule().run();
+    },
+  },
+  {
+    id: 'hyperlink',
+    title: 'Hyperlink',
+    description: 'Insert an external web link',
+    category: 'Text',
+    keywords: ['link', 'hyperlink', 'url', 'external', 'website'],
+    icon: Link2,
+    execute: ({ editor, range }) => {
+      editor.chain().focus().deleteRange(range).run();
+      editor.view.dom.dispatchEvent(
+        new CustomEvent('kreotion:open-hyperlink', { bubbles: true }),
+      );
     },
   },
   {

@@ -1,11 +1,17 @@
 import * as React from 'react';
 import { Layers, Plus } from 'lucide-react';
-import type { PageNode, PageVisibility } from '@kreotion/shared';
+import {
+  compareOrderKeys,
+  type PageNode,
+  type PageVisibility,
+  type WorkspaceTagSummary,
+} from '@kreotion/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { EmptyState } from '@/components/common/EmptyState';
 import { BlockEditor } from '@/features/editor/components/BlockEditor';
+import { PageTagsEditor } from '@/features/navigation/components/PageTagsEditor';
 import { PageIcon } from '@/features/shell/components/PageIcon';
 import { useShellStore } from '@/stores/shell.store';
 import { formatRelativeTime } from '@/lib/utils';
@@ -20,6 +26,9 @@ interface PageViewShellProps {
     parentId?: string | null;
     visibility?: PageVisibility;
   }) => Promise<unknown>;
+  workspaceTags?: WorkspaceTagSummary[];
+  onUpdatePageTags?: (pageId: string, tags: string[]) => Promise<unknown>;
+  onRecordPageOpen?: (pageId: string) => Promise<unknown>;
 }
 
 export function PageViewShell({
@@ -29,6 +38,9 @@ export function PageViewShell({
   getPageAncestors,
   onRenamePage,
   onCreatePage,
+  workspaceTags = [],
+  onUpdatePageTags,
+  onRecordPageOpen,
 }: PageViewShellProps) {
   const navigate = useShellStore((s) => s.navigate);
 
@@ -41,7 +53,7 @@ export function PageViewShell({
     () =>
       activePages
         .filter((p) => p.parentId === pageId)
-        .sort((a, b) => a.orderKey.localeCompare(b.orderKey)),
+        .sort((a, b) => compareOrderKeys(a.orderKey, b.orderKey)),
     [activePages, pageId],
   );
 
@@ -55,6 +67,15 @@ export function PageViewShell({
   React.useEffect(() => {
     setTitleDraft(page?.title ?? '');
   }, [page?.id, page?.title]);
+
+  const onRecordPageOpenRef = React.useRef(onRecordPageOpen);
+  onRecordPageOpenRef.current = onRecordPageOpen;
+
+  const activePageId = page?.id ?? null;
+  React.useEffect(() => {
+    if (!activePageId || !onRecordPageOpenRef.current) return;
+    void onRecordPageOpenRef.current(activePageId).catch(() => undefined);
+  }, [activePageId, workspaceId]);
 
   if (!page) {
     return (
@@ -96,6 +117,13 @@ export function PageViewShell({
             Last edited by {page.lastEditedByName} · {formatRelativeTime(page.updatedAt)}
           </span>
         </div>
+
+        <PageTagsEditor
+          pageId={page.id}
+          pageTags={page.tags ?? []}
+          workspaceTags={workspaceTags}
+          {...(onUpdatePageTags ? { onUpdatePageTags } : {})}
+        />
 
         <Input
           value={titleDraft}
@@ -161,6 +189,7 @@ export function PageViewShell({
 
       {/* Tiptap Block-Based Editor */}
       <BlockEditor
+        key={page.id}
         workspaceId={workspaceId}
         pageId={page.id}
         editable={true}

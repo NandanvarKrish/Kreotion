@@ -1,7 +1,10 @@
 import type { BlockRecord, BlockUpsertPayload } from '../schemas/editor.schema.js';
 import type { ProseMirrorJSONNode } from '../editor/block-diff.js';
 import { extractPlainTextFromNode } from '../editor/block-diff.js';
-import { generateSequentialOrderKeys } from '../utils/fractional-index.js';
+import {
+  compareOrderKeys,
+  generateSequentialOrderKeys,
+} from '../utils/fractional-index.js';
 
 export interface MarkdownSerializationOptions {
   resolveInternalPageHref?: (pageId: string) => string | null;
@@ -42,7 +45,8 @@ function serializeInlineNodes(
               const targetId = href.slice('kreotion://page/'.length);
               href = options.resolveInternalPageHref(targetId) ?? href;
             }
-            text = `[${text}](${href})`;
+            const safeSerializedHref = href.replace(/ /g, '%20');
+            text = `[${text}](${safeSerializedHref})`;
           }
         }
         return text;
@@ -240,26 +244,128 @@ export function blocksToMarkdownBody(
   blocks: Array<Pick<BlockRecord | BlockUpsertPayload, 'type' | 'orderKey' | 'content' | 'props'>>,
   options?: MarkdownSerializationOptions,
 ): string {
-  const sorted = [...blocks].sort((a, b) => a.orderKey.localeCompare(b.orderKey));
+  const sorted = [...blocks].sort((a, b) =>
+    compareOrderKeys(a.orderKey, b.orderKey),
+  );
   if (sorted.length === 0) return '';
   return `${sorted
     .map((block) => blockNodeToMarkdown(block.type, block.content, block.props, options))
     .join('\n\n')}\n`;
 }
 
-function parseInlineMarkdown(text: string): ProseMirrorJSONNode[] {
-  if (!text) return [];
-  const nodes: ProseMirrorJSONNode[] = [];
-  const tokenRegex =
-    /(`[^`]+`|\*\*[^*]+\*\*|__[^_]+__|==[^=]+==|~~[^~]+~~|\*[^*]+\*|_[^_\s][^_]*_|<u>[^<]+<\/u>|<mark>[^<]+<\/mark>|\[\[[^\]]+\]\]|\[[^\]]+\]\([^)]+\))/g;
+function applyMarkToInlineNodes(
+  nodes: ProseMirrorJSONNode[],
+  mark: { type: string; attrs?: Record<string, unknown> },
+): ProseMirrorJSONNode[] {
+  return nodes.map((node) => ({
+    ...node,
+    marks: [...(node.marks ?? []), mark],
+  }));
+}
 
-  let lastIndex = 0;
-  for (const match of text.matchAll(tokenRegex)) {
-    const idx = match.index;
-    if (idx > lastIndex) {
-      nodes.push({ type: 'text', text: text.slice(lastIndex, idx) });
+function parseMarkdownLinkAt(
+  text: string,
+  startIdx: number,
+): { label: string; href: string; endIdx: number } | null {
+  if (text[startIdx] !== '[') return null;
+
+  // Scan [...] label allowing nested balanced brackets or escaped \]
+  let i = startIdx + 1;
+  let bracketDepth = 1;
+  while (i < text.length && bracketDepth > 0) {
+    const ch = text[i];
+    if (ch === '\\' && i + 1 < text.length) {
+      i += 2;
+      continue;
     }
-    const token = match[0];
+    if (ch === '[') bracketDepth += 1;
+    else if (ch === ']') bracketDepth -= 1;
+    i += 1;
+  }
+  if (bracketDepth !== 0 || text[i] !== '(') return null;
+
+  const label = text.slice(startIdx + 1, i - 1);
+  if (!label) return null;
+
+  // Scan (...) destination supporting <...> or balanced nested parentheses
+  i += 1;
+  if (text[i] === '<') {
+    const closeAngle = text.indexOf('>', i + 1);
+    if (closeAngle === -1 || text[closeAngle + 1] !== ')') return null;
+    const href = text.slice(i + 1, closeAngle).trim();
+    return href ? { label, href, endIdx: closeAngle + 2 } : null;
+  }
+
+  let parenDepth = 1;
+  const hrefStart = i;
+  while (i < text.length && parenDepth > 0) {
+    const ch = text[i];
+    if (ch === '\\' && i + 1 < text.length) {
+      i += 2;
+      continue;
+    }
+    if (ch === '(') parenDepth += 1;
+    else if (ch === ')') parenDepth -= 1;
+    i += 1;
+  }
+  if (parenDepth !== 0) return null;
+
+  const href = text.slice(hrefStart, i - 1).trim();
+  return href ? { label, href, endIdx: i } : null;
+}
+
+const UNSAFE_URL_SCHEME_REGEX = /^(javascript|data|vbscript):/i;
+
+function parseInlineMarkdown(text: string, depth = 0): ProseMirrorJSONNode[] {
+  if (!text) return [];
+  if (depth > 4) return [{ type: 'text', text }];
+
+  const nodes: ProseMirrorJSONNode[] = [];
+  let cursor = 0;
+
+  const pushPlainChunk = (chunk: string): void => {
+    if (!chunk) return;
+    const prev = nodes[nodes.length - 1];
+    if (prev && prev.type === 'text' && (!prev.marks || prev.marks.length === 0)) {
+      prev.text = `${prev.text ?? ''}${chunk}`;
+    } else {
+      nodes.push({ type: 'text', text: chunk });
+    }
+  };
+
+  while (cursor < text.length) {
+    // Check Markdown link [label](url) first when starting at `[` (and not `[[...]]`)
+    if (text[cursor] === '[' && text[cursor + 1] !== '[') {
+      const parsedLink = parseMarkdownLinkAt(text, cursor);
+      if (parsedLink) {
+        if (UNSAFE_URL_SCHEME_REGEX.test(parsedLink.href)) {
+          pushPlainChunk(parsedLink.label);
+        } else {
+          const labelNodes = parseInlineMarkdown(parsedLink.label, depth + 1);
+          nodes.push(
+            ...applyMarkToInlineNodes(labelNodes, {
+              type: 'link',
+              attrs: { href: parsedLink.href },
+            }),
+          );
+        }
+        cursor = parsedLink.endIdx;
+        continue;
+      }
+    }
+
+    const slice = text.slice(cursor);
+    const tokenMatch = slice.match(
+      /^(`[^`]+`|\*\*[^*]+\*\*|__[^_]+__|==[^=]+==|~~[^~]+~~|\*[^*]+\*|_[^_\s][^_]*_|<u>[^<]+<\/u>|<mark>[^<]+<\/mark>|\[\[[^\]]+\]\])/,
+    );
+
+    if (!tokenMatch) {
+      pushPlainChunk(text[cursor] ?? '');
+      cursor += 1;
+      continue;
+    }
+
+    const token = tokenMatch[0];
     if (token.startsWith('`') && token.endsWith('`')) {
       nodes.push({
         type: 'text',
@@ -270,44 +376,44 @@ function parseInlineMarkdown(text: string): ProseMirrorJSONNode[] {
       (token.startsWith('**') && token.endsWith('**')) ||
       (token.startsWith('__') && token.endsWith('__'))
     ) {
-      nodes.push({
-        type: 'text',
-        text: token.slice(2, -2),
-        marks: [{ type: 'bold' }],
-      });
+      nodes.push(
+        ...applyMarkToInlineNodes(parseInlineMarkdown(token.slice(2, -2), depth + 1), {
+          type: 'bold',
+        }),
+      );
     } else if (token.startsWith('==') && token.endsWith('==')) {
-      nodes.push({
-        type: 'text',
-        text: token.slice(2, -2),
-        marks: [{ type: 'highlight' }],
-      });
+      nodes.push(
+        ...applyMarkToInlineNodes(parseInlineMarkdown(token.slice(2, -2), depth + 1), {
+          type: 'highlight',
+        }),
+      );
     } else if (token.startsWith('<mark>') && token.endsWith('</mark>')) {
-      nodes.push({
-        type: 'text',
-        text: token.slice(6, -7),
-        marks: [{ type: 'highlight' }],
-      });
+      nodes.push(
+        ...applyMarkToInlineNodes(parseInlineMarkdown(token.slice(6, -7), depth + 1), {
+          type: 'highlight',
+        }),
+      );
     } else if (token.startsWith('<u>') && token.endsWith('</u>')) {
-      nodes.push({
-        type: 'text',
-        text: token.slice(3, -4),
-        marks: [{ type: 'underline' }],
-      });
+      nodes.push(
+        ...applyMarkToInlineNodes(parseInlineMarkdown(token.slice(3, -4), depth + 1), {
+          type: 'underline',
+        }),
+      );
     } else if (token.startsWith('~~') && token.endsWith('~~')) {
-      nodes.push({
-        type: 'text',
-        text: token.slice(2, -2),
-        marks: [{ type: 'strike' }],
-      });
+      nodes.push(
+        ...applyMarkToInlineNodes(parseInlineMarkdown(token.slice(2, -2), depth + 1), {
+          type: 'strike',
+        }),
+      );
     } else if (
       (token.startsWith('*') && token.endsWith('*')) ||
       (token.startsWith('_') && token.endsWith('_'))
     ) {
-      nodes.push({
-        type: 'text',
-        text: token.slice(1, -1),
-        marks: [{ type: 'italic' }],
-      });
+      nodes.push(
+        ...applyMarkToInlineNodes(parseInlineMarkdown(token.slice(1, -1), depth + 1), {
+          type: 'italic',
+        }),
+      );
     } else if (token.startsWith('[[') && token.endsWith(']]')) {
       const inner = token.slice(2, -2);
       const [targetPart, aliasPart] = inner.split('|');
@@ -317,25 +423,20 @@ function parseInlineMarkdown(text: string): ProseMirrorJSONNode[] {
       nodes.push({
         type: 'text',
         text: label,
-        marks: [{ type: 'link', attrs: { href: `kreotion://note/${encodeURIComponent(targetWithoutHeading)}` } }],
+        marks: [
+          {
+            type: 'link',
+            attrs: {
+              href: `kreotion://note/${encodeURIComponent(targetWithoutHeading)}`,
+            },
+          },
+        ],
       });
     } else {
-      const linkMatch = token.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
-      if (linkMatch) {
-        nodes.push({
-          type: 'text',
-          text: linkMatch[1] ?? '',
-          marks: [{ type: 'link', attrs: { href: linkMatch[2] ?? '' } }],
-        });
-      } else {
-        nodes.push({ type: 'text', text: token });
-      }
+      pushPlainChunk(token);
     }
-    lastIndex = idx + token.length;
-  }
 
-  if (lastIndex < text.length) {
-    nodes.push({ type: 'text', text: text.slice(lastIndex) });
+    cursor += token.length;
   }
 
   return nodes;

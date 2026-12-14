@@ -4,7 +4,10 @@ import { persist } from 'zustand/middleware';
 export type ShellRoute =
   | { kind: 'home' }
   | { kind: 'inbox' }
+  | { kind: 'tasks' }
   | { kind: 'page'; pageId: string };
+
+export type TasksTab = 'all' | 'today' | 'upcoming' | 'completed';
 
 export type SettingsTab =
   | 'appearance'
@@ -17,17 +20,25 @@ interface ShellState {
   sidebarCollapsed: boolean;
   mobileSidebarOpen: boolean;
   searchOpen: boolean;
+  commandPaletteOpen: boolean;
+  tasksTab: TasksTab;
   settingsOpen: boolean;
   settingsTab: SettingsTab;
   trashOpen: boolean;
   importOpen: boolean;
   activeRoute: ShellRoute;
+  lastActivePageId: string | null;
   expandedPageIds: Record<string, boolean>;
+  selectedTags: string[];
   setActiveWorkspaceId: (workspaceId: string | null) => void;
+  openPageInWorkspace: (workspaceId: string, pageId: string) => void;
   toggleSidebar: () => void;
   setSidebarCollapsed: (collapsed: boolean) => void;
   setMobileSidebarOpen: (open: boolean) => void;
   setSearchOpen: (open: boolean) => void;
+  setCommandPaletteOpen: (open: boolean) => void;
+  setTasksTab: (tab: TasksTab) => void;
+  openTasksView: (tab?: TasksTab) => void;
   openSettings: (tab?: SettingsTab) => void;
   setSettingsOpen: (open: boolean) => void;
   setTrashOpen: (open: boolean) => void;
@@ -35,6 +46,9 @@ interface ShellState {
   navigate: (route: ShellRoute) => void;
   togglePageExpanded: (pageId: string) => void;
   setPageExpanded: (pageId: string, expanded: boolean) => void;
+  toggleSelectedTag: (tag: string) => void;
+  setSelectedTags: (tags: string[]) => void;
+  clearSelectedTags: () => void;
 }
 
 export const useShellStore = create<ShellState>()(
@@ -44,14 +58,32 @@ export const useShellStore = create<ShellState>()(
       sidebarCollapsed: false,
       mobileSidebarOpen: false,
       searchOpen: false,
+      commandPaletteOpen: false,
+      tasksTab: 'all',
       settingsOpen: false,
       settingsTab: 'appearance',
       trashOpen: false,
       importOpen: false,
       activeRoute: { kind: 'home' },
+      lastActivePageId: null,
       expandedPageIds: {},
+      selectedTags: [],
       setActiveWorkspaceId: (activeWorkspaceId) => {
-        set({ activeWorkspaceId, activeRoute: { kind: 'home' } });
+        set({
+          activeWorkspaceId,
+          activeRoute: { kind: 'home' },
+          lastActivePageId: null,
+          selectedTags: [],
+        });
+      },
+      openPageInWorkspace: (workspaceId, pageId) => {
+        set((s) => ({
+          activeWorkspaceId: workspaceId,
+          activeRoute: { kind: 'page', pageId },
+          lastActivePageId: pageId,
+          mobileSidebarOpen: false,
+          ...(s.activeWorkspaceId !== workspaceId ? { selectedTags: [] } : {}),
+        }));
       },
       toggleSidebar: () => {
         set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed }));
@@ -64,6 +96,19 @@ export const useShellStore = create<ShellState>()(
       },
       setSearchOpen: (searchOpen) => {
         set({ searchOpen });
+      },
+      setCommandPaletteOpen: (commandPaletteOpen) => {
+        set({ commandPaletteOpen });
+      },
+      setTasksTab: (tasksTab) => {
+        set({ tasksTab });
+      },
+      openTasksView: (tab) => {
+        set((s) => ({
+          activeRoute: { kind: 'tasks' },
+          tasksTab: tab ?? s.tasksTab,
+          mobileSidebarOpen: false,
+        }));
       },
       openSettings: (tab = 'appearance') => {
         set({ settingsOpen: true, settingsTab: tab });
@@ -78,7 +123,12 @@ export const useShellStore = create<ShellState>()(
         set({ importOpen });
       },
       navigate: (activeRoute) => {
-        set({ activeRoute, mobileSidebarOpen: false });
+        set((s) => ({
+          activeRoute,
+          lastActivePageId:
+            activeRoute.kind === 'page' ? activeRoute.pageId : s.lastActivePageId,
+          mobileSidebarOpen: false,
+        }));
       },
       togglePageExpanded: (pageId) => {
         set((s) => ({
@@ -95,6 +145,19 @@ export const useShellStore = create<ShellState>()(
             [pageId]: expanded,
           },
         }));
+      },
+      toggleSelectedTag: (tag) => {
+        set((s) => ({
+          selectedTags: s.selectedTags.includes(tag)
+            ? s.selectedTags.filter((t) => t !== tag)
+            : [...s.selectedTags, tag],
+        }));
+      },
+      setSelectedTags: (selectedTags) => {
+        set({ selectedTags });
+      },
+      clearSelectedTags: () => {
+        set({ selectedTags: [] });
       },
     }),
     {

@@ -34,8 +34,31 @@ export const UpdatePageRequestSchema = z.object({
   isDeleted: z.boolean().optional(),
   icon: z.string().max(32).nullable().optional(),
   orderKey: z.string().min(1).optional(),
+  tags: z.array(z.string()).optional(),
 });
 export type UpdatePageRequest = z.infer<typeof UpdatePageRequestSchema>;
+
+export const WorkspaceTagSummarySchema = z.object({
+  tag: z.string().min(1),
+  pageCount: z.number().int().nonnegative(),
+});
+export type WorkspaceTagSummary = z.infer<typeof WorkspaceTagSummarySchema>;
+
+export const CreateWorkspaceTagRequestSchema = z.object({
+  tag: z.string().trim().min(1).max(64),
+});
+export type CreateWorkspaceTagRequest = z.infer<typeof CreateWorkspaceTagRequestSchema>;
+
+export const RenameWorkspaceTagRequestSchema = z.object({
+  oldTag: z.string().trim().min(1).max(64),
+  newTag: z.string().trim().min(1).max(64),
+});
+export type RenameWorkspaceTagRequest = z.infer<typeof RenameWorkspaceTagRequestSchema>;
+
+export const DeleteWorkspaceTagRequestSchema = z.object({
+  tag: z.string().trim().min(1).max(64),
+});
+export type DeleteWorkspaceTagRequest = z.infer<typeof DeleteWorkspaceTagRequestSchema>;
 
 export const SavePageBlocksRequestSchema = z.object({
   expectedDocVersion: z.number().int().positive(),
@@ -161,15 +184,89 @@ export const ImportExecuteResultSchema = z.object({
 });
 export type ImportExecuteResult = z.infer<typeof ImportExecuteResultSchema>;
 
+export const SearchMatchSourceSchema = z.enum([
+  'title',
+  'filename',
+  'folder',
+  'workspace',
+  'tags',
+  'content',
+]);
+export type SearchMatchSource = z.infer<typeof SearchMatchSourceSchema>;
+
 export const SearchResultPageSchema = z.object({
   pageId: z.string().uuid(),
   workspaceId: z.string().uuid(),
+  workspaceName: z.string().optional(),
   title: z.string(),
+  filePath: z.string().optional(),
+  icon: z.string().nullable().optional(),
   snippet: z.string(),
   visibility: PageVisibilitySchema,
   updatedAt: z.string().datetime(),
+  tags: z.array(z.string()).optional(),
+  matchedIn: z.array(SearchMatchSourceSchema).optional(),
 });
 export type SearchResultPage = z.infer<typeof SearchResultPageSchema>;
+
+export const SearchIndexRebuildResultSchema = z.object({
+  indexedPages: z.number().int().nonnegative(),
+  workspaceCount: z.number().int().nonnegative(),
+  durationMs: z.number().nonnegative(),
+});
+export type SearchIndexRebuildResult = z.infer<typeof SearchIndexRebuildResultSchema>;
+
+export const TaskPrioritySchema = z.enum(['low', 'medium', 'high']);
+export type TaskPriority = z.infer<typeof TaskPrioritySchema>;
+
+export const TaskSourceSchema = z.enum(['standalone', 'markdown']);
+export type TaskSource = z.infer<typeof TaskSourceSchema>;
+
+export const WorkspaceTaskSchema = z.object({
+  id: z.string().min(1),
+  workspaceId: z.string().uuid(),
+  source: TaskSourceSchema,
+  title: z.string().min(1),
+  description: z.string(),
+  completed: z.boolean(),
+  priority: TaskPrioritySchema,
+  dueDate: z.string().nullable(),
+  pageId: z.string().uuid().nullable(),
+  pageTitle: z.string().nullable(),
+  blockId: z.string().uuid().nullable(),
+  itemPath: z.array(z.number().int().nonnegative()).nullable(),
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
+});
+export type WorkspaceTask = z.infer<typeof WorkspaceTaskSchema>;
+
+export const CreateWorkspaceTaskInputSchema = z.object({
+  title: z.string().trim().min(1).max(300),
+  description: z.string().max(4000).optional(),
+  completed: z.boolean().optional(),
+  priority: TaskPrioritySchema.optional(),
+  dueDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable()
+    .optional(),
+  pageId: z.string().uuid().nullable().optional(),
+});
+export type CreateWorkspaceTaskInput = z.infer<typeof CreateWorkspaceTaskInputSchema>;
+
+export const UpdateWorkspaceTaskInputSchema = z.object({
+  title: z.string().trim().min(1).max(300).optional(),
+  description: z.string().max(4000).optional(),
+  completed: z.boolean().optional(),
+  priority: TaskPrioritySchema.optional(),
+  dueDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable()
+    .optional(),
+  pageId: z.string().uuid().nullable().optional(),
+});
+export type UpdateWorkspaceTaskInput = z.infer<typeof UpdateWorkspaceTaskInputSchema>;
 
 export const UploadAttachmentMetadataSchema = z.object({
   pageId: z.string().uuid(),
@@ -180,3 +277,19 @@ export const UploadAttachmentMetadataSchema = z.object({
   base64Data: z.string().min(1),
 });
 export type UploadAttachmentMetadata = z.infer<typeof UploadAttachmentMetadataSchema>;
+
+export const RecentPageEntrySchema = z.object({
+  pageId: z.string().uuid(),
+  workspaceId: z.string().uuid(),
+  workspaceName: z.string(),
+  title: z.string(),
+  icon: z.string().nullable(),
+  kind: PageKindSchema,
+  visibility: PageVisibilitySchema,
+  isFavorite: z.boolean(),
+  filePath: z.string(),
+  lastOpenedAt: z.string().datetime(),
+  lastEditedAt: z.string().datetime(),
+  tags: z.array(z.string()).optional(),
+});
+export type RecentPageEntry = z.infer<typeof RecentPageEntrySchema>;

@@ -1,6 +1,8 @@
 import * as React from 'react';
 import {
+  CheckSquare,
   ChevronDown,
+  Command,
   Home,
   Inbox,
   PanelLeftClose,
@@ -13,7 +15,9 @@ import {
 import type {
   CreateWorkspaceInput,
   PageNode,
+  RecentPageEntry,
   WorkspaceSummary,
+  WorkspaceTagSummary,
 } from '@kreotion/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -31,6 +35,8 @@ import {
   SidebarPageTree,
   type PageTreeActions,
 } from '@/features/shell/components/SidebarPageTree';
+import { SidebarRecentSection } from '@/features/shell/components/SidebarRecentSection';
+import { SidebarTagsSection } from '@/features/shell/components/SidebarTagsSection';
 import { TrashPopover } from '@/features/shell/components/TrashPopover';
 import { WorkspaceSwitcher } from '@/features/shell/components/WorkspaceSwitcher';
 import { useShellStore } from '@/stores/shell.store';
@@ -49,6 +55,14 @@ interface SidebarProps {
   pageActions: PageTreeActions;
   onRestorePage: (pageId: string) => Promise<unknown>;
   onPermanentlyDeletePage: (pageId: string) => Promise<unknown>;
+  tags?: WorkspaceTagSummary[];
+  onCreateTag?: (tag: string) => Promise<unknown>;
+  onRenameTag?: (oldTag: string, newTag: string) => Promise<unknown>;
+  onDeleteTag?: (tag: string) => Promise<unknown>;
+  recentVisitedPages?: RecentPageEntry[];
+  onRemoveRecentPage?: (pageId: string) => Promise<unknown>;
+  onClearRecentPages?: () => Promise<unknown>;
+  openTaskCount?: number;
   isMobileDrawer?: boolean;
 }
 
@@ -65,11 +79,20 @@ export function Sidebar({
   pageActions,
   onRestorePage,
   onPermanentlyDeletePage,
+  tags = [],
+  onCreateTag,
+  onRenameTag,
+  onDeleteTag,
+  recentVisitedPages = [],
+  onRemoveRecentPage,
+  onClearRecentPages,
+  openTaskCount = 0,
   isMobileDrawer = false,
 }: SidebarProps) {
   const activeRoute = useShellStore((s) => s.activeRoute);
   const navigate = useShellStore((s) => s.navigate);
   const setSearchOpen = useShellStore((s) => s.setSearchOpen);
+  const setCommandPaletteOpen = useShellStore((s) => s.setCommandPaletteOpen);
   const openSettings = useShellStore((s) => s.openSettings);
   const setImportOpen = useShellStore((s) => s.setImportOpen);
   const toggleSidebar = useShellStore((s) => s.toggleSidebar);
@@ -143,12 +166,20 @@ export function Sidebar({
       {/* Primary Utility Navigation */}
       <div className="space-y-0.5 px-2 pb-2">
         <NavItem
+          icon={<Command className="h-4 w-4" />}
+          label="Command palette"
+          onClick={() => {
+            setCommandPaletteOpen(true);
+          }}
+          trailing={<Kbd>⌘K</Kbd>}
+        />
+        <NavItem
           icon={<Search className="h-4 w-4" />}
           label="Quick search"
           onClick={() => {
             setSearchOpen(true);
           }}
-          trailing={<Kbd>⌘K</Kbd>}
+          trailing={<Kbd>⌘⇧F</Kbd>}
         />
         <NavItem
           icon={<Home className="h-4 w-4" />}
@@ -157,6 +188,21 @@ export function Sidebar({
           onClick={() => {
             navigate({ kind: 'home' });
           }}
+        />
+        <NavItem
+          icon={<CheckSquare className="h-4 w-4" />}
+          label="Tasks"
+          active={activeRoute.kind === 'tasks'}
+          onClick={() => {
+            navigate({ kind: 'tasks' });
+          }}
+          badge={
+            openTaskCount > 0 ? (
+              <Badge variant="secondary" className="px-1.5 text-[10px]">
+                {openTaskCount}
+              </Badge>
+            ) : undefined
+          }
         />
         <NavItem
           icon={<Inbox className="h-4 w-4" />}
@@ -227,6 +273,12 @@ export function Sidebar({
               </section>
             )}
 
+            <SidebarRecentSection
+              recentPages={recentVisitedPages}
+              {...(onRemoveRecentPage ? { onRemoveRecentPage } : {})}
+              {...(onClearRecentPages ? { onClearRecentPages } : {})}
+            />
+
             <section aria-label="Workspace pages">
               <SidebarSectionHeader
                 label="Workspace"
@@ -272,6 +324,15 @@ export function Sidebar({
                 </div>
               )}
             </section>
+
+            {/* Tags Section */}
+            <SidebarTagsSection
+              tags={tags}
+              activePages={activePages}
+              {...(onCreateTag ? { onCreateTag } : {})}
+              {...(onRenameTag ? { onRenameTag } : {})}
+              {...(onDeleteTag ? { onDeleteTag } : {})}
+            />
           </>
         )}
       </div>

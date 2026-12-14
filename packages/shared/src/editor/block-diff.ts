@@ -1,5 +1,8 @@
 import type { BlockRecord, BlockUpsertPayload } from '../schemas/editor.schema.js';
-import { generateOrderKeyBetween } from '../utils/fractional-index.js';
+import {
+  compareOrderKeys,
+  generateOrderKeyBetween,
+} from '../utils/fractional-index.js';
 
 export interface ProseMirrorJSONNode {
   type: string;
@@ -78,7 +81,7 @@ export function normalizeNodeAttrsWithoutIdentity(
 export function blocksToProseMirrorDoc(blocks: BlockRecord[]): ProseMirrorJSONDoc {
   const activeBlocks = blocks
     .filter((b) => !b.isDeleted)
-    .sort((a, b) => a.orderKey.localeCompare(b.orderKey));
+    .sort((a, b) => compareOrderKeys(a.orderKey, b.orderKey));
 
   if (activeBlocks.length === 0) {
     return {
@@ -109,7 +112,7 @@ export function blocksToProseMirrorDoc(blocks: BlockRecord[]): ProseMirrorJSONDo
 export function blocksToSnapshots(blocks: BlockRecord[]): PersistedBlockSnapshot[] {
   return blocks
     .filter((b) => !b.isDeleted)
-    .sort((a, b) => a.orderKey.localeCompare(b.orderKey))
+    .sort((a, b) => compareOrderKeys(a.orderKey, b.orderKey))
     .map((b) => ({
       id: b.id,
       orderKey: b.orderKey,
@@ -164,42 +167,68 @@ export function computeBlockDiff(
     });
   }
 
-  // Assign/repair fractional order keys only when new or moved out of relative order
+  // Find largest in-order anchor chain (LIS) so moved/inserted blocks adapt around stationary siblings
+  const anchoredNodes = resolvedNodes
+    .map((item, nodeIdx) => ({
+      item,
+      nodeIdx,
+      prevIdx: prevOrderById.get(item.id),
+    }))
+    .filter(
+      (entry): entry is { item: (typeof resolvedNodes)[number]; nodeIdx: number; prevIdx: number } =>
+        entry.prevIdx !== undefined && entry.item.orderKey.length > 0,
+    );
+
+  const dpLen = new Array<number>(anchoredNodes.length).fill(1);
+  const dpPrev = new Array<number>(anchoredNodes.length).fill(-1);
+  let bestEnd = -1;
+  let bestLen = 0;
+
+  for (let i = 0; i < anchoredNodes.length; i += 1) {
+    const cur = anchoredNodes[i];
+    if (!cur) continue;
+    for (let j = 0; j < i; j += 1) {
+      const earlier = anchoredNodes[j];
+      if (!earlier) continue;
+      if (
+        earlier.prevIdx < cur.prevIdx &&
+        earlier.item.orderKey < cur.item.orderKey &&
+        (dpLen[j] ?? 0) + 1 > (dpLen[i] ?? 1)
+      ) {
+        dpLen[i] = (dpLen[j] ?? 0) + 1;
+        dpPrev[i] = j;
+      }
+    }
+    if ((dpLen[i] ?? 1) > bestLen) {
+      bestLen = dpLen[i] ?? 1;
+      bestEnd = i;
+    }
+  }
+
+  const keepIds = new Set<string>();
+  let cursor = bestEnd;
+  while (cursor !== -1) {
+    const node = anchoredNodes[cursor];
+    if (node) keepIds.add(node.item.id);
+    cursor = dpPrev[cursor] ?? -1;
+  }
+
+  // Assign/repair fractional order keys only for new blocks or blocks outside the stationary chain
   for (let i = 0; i < resolvedNodes.length; i += 1) {
     const current = resolvedNodes[i];
-    if (!current) continue;
+    if (!current || keepIds.has(current.id)) continue;
 
     const prevAssignedKey = i > 0 ? (resolvedNodes[i - 1]?.orderKey ?? null) : null;
-
-    // Look ahead to the next node that already has a valid monotonically increasing key
-    let nextExistingKey: string | null = null;
+    let nextAnchorKey: string | null = null;
     for (let j = i + 1; j < resolvedNodes.length; j += 1) {
       const ahead = resolvedNodes[j];
-      if (!ahead || !ahead.orderKey) continue;
-      if (prevAssignedKey === null || ahead.orderKey > prevAssignedKey) {
-        // Also ensure ahead wasn't moved earlier than its original neighbor if current is old
-        const aheadPrevIdx = prevOrderById.get(ahead.id);
-        const curPrevIdx = prevOrderById.get(current.id);
-        if (
-          curPrevIdx !== undefined &&
-          aheadPrevIdx !== undefined &&
-          curPrevIdx > aheadPrevIdx
-        ) {
-          continue;
-        }
-        nextExistingKey = ahead.orderKey;
+      if (ahead && keepIds.has(ahead.id)) {
+        nextAnchorKey = ahead.orderKey;
         break;
       }
     }
 
-    const existingValid =
-      current.orderKey.length > 0 &&
-      (prevAssignedKey === null || current.orderKey > prevAssignedKey) &&
-      (nextExistingKey === null || current.orderKey < nextExistingKey);
-
-    if (!existingValid) {
-      current.orderKey = generateOrderKeyBetween(prevAssignedKey, nextExistingKey);
-    }
+    current.orderKey = generateOrderKeyBetween(prevAssignedKey, nextAnchorKey);
   }
 
   const upserts: BlockUpsertPayload[] = [];

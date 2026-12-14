@@ -71,7 +71,7 @@ export function usePageBlocks(pageId: string) {
     queryKey: editorKeys.document(pageId),
     queryFn: () => fetchPageDocument(pageId),
     enabled: Boolean(pageId),
-    staleTime: 30_000,
+    staleTime: 0,
   });
 
   const [saveStatus, setSaveStatus] = React.useState<EditorSaveStatus>('idle');
@@ -154,6 +154,8 @@ export function usePageBlocks(pageId: string) {
         setLastSavedAt(result.savedAt);
         setSaveStatus('saved');
         setRemoteUpdateAvailable(false);
+        void queryClient.invalidateQueries({ queryKey: editorKeys.document(pageId) });
+        void queryClient.invalidateQueries({ queryKey: ['search'] });
         return true;
       } catch (err) {
         if (err instanceof SaveConflictError) {
@@ -183,7 +185,7 @@ export function usePageBlocks(pageId: string) {
         }
       }
     },
-    [pageId],
+    [pageId, queryClient],
   );
 
   const scheduleSave = React.useCallback(

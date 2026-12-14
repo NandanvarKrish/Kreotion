@@ -24,15 +24,22 @@ import {
   AlertTriangle,
   Check,
   CloudOff,
+  Link2,
   Loader2,
   Redo2,
   RefreshCw,
   RotateCcw,
   Undo2,
 } from 'lucide-react';
-import type { PageNode, ProseMirrorJSONDoc, WorkspaceMember } from '@kreotion/shared';
+import {
+  isSafeLinkUrl,
+  type PageNode,
+  type ProseMirrorJSONDoc,
+  type WorkspaceMember,
+} from '@kreotion/shared';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useEditorActionsStore } from '@/stores/editor-actions.store';
 import { EditorRuntimeContext } from '@/features/editor/context/EditorContext';
 import { BlockIdentityExtension } from '@/features/editor/extensions/BlockIdentityExtension';
 import {
@@ -51,9 +58,20 @@ import { SlashCommandExtension } from '@/features/editor/extensions/SlashCommand
 import { ToggleBlockExtension } from '@/features/editor/extensions/ToggleBlockExtension';
 import { BlockGutterOverlay } from '@/features/editor/components/BlockGutterOverlay';
 import { EditorBubbleMenu } from '@/features/editor/components/EditorBubbleMenu';
+import {
+  HyperlinkDialog,
+  LinkActionPopover,
+  type ActiveLinkPopoverState,
+} from '@/features/editor/components/HyperlinkDialog';
 import type { MentionCandidate } from '@/features/editor/components/MentionList';
 import { TableControlsBar } from '@/features/editor/components/TableControlsBar';
 import { usePageBlocks } from '@/features/editor/hooks/usePageBlocks';
+import {
+  extractHyperlinkContext,
+  openExternalLinkSafely,
+  removeHyperlinkFromEditor,
+  type HyperlinkTarget,
+} from '@/features/editor/utils/hyperlink';
 import { CodeBlockView } from '@/features/editor/views/CodeBlockView';
 import { formatRelativeTime } from '@/lib/utils';
 
@@ -131,6 +149,7 @@ export function BlockEditor(props: BlockEditorProps) {
     >
       <BlockEditorCanvas
         key={pageId}
+        pageId={pageId}
         initialDoc={blockSync.initialDoc}
         editable={editable}
         members={members}
@@ -143,6 +162,7 @@ export function BlockEditor(props: BlockEditorProps) {
 }
 
 interface BlockEditorCanvasProps {
+  pageId: string;
   initialDoc: ProseMirrorJSONDoc;
   editable: boolean;
   members: WorkspaceMember[];
@@ -152,6 +172,7 @@ interface BlockEditorCanvasProps {
 }
 
 function BlockEditorCanvas({
+  pageId,
   initialDoc,
   editable,
   members,
@@ -198,13 +219,18 @@ function BlockEditorCanvas({
           autolink: true,
           protocols: ['kreotion'],
           isAllowedUri: (url, ctx) => {
+            const trimmed = url.trim();
+            if (/^(javascript|data|vbscript):/i.test(trimmed)) {
+              return false;
+            }
             if (
-              url.startsWith('kreotion://') ||
-              (!/^https?:\/\//i.test(url) && /\.md(#.*)?$/i.test(url))
+              trimmed.startsWith('kreotion://') ||
+              (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed) &&
+                /\.md(#.*)?$/i.test(trimmed))
             ) {
               return true;
             }
-            return ctx.defaultValidate(url);
+            return ctx.defaultValidate(trimmed);
           },
           HTMLAttributes: {
             rel: 'noopener noreferrer',
@@ -258,6 +284,9 @@ function BlockEditorCanvas({
         }),
         Placeholder.configure({
           placeholder: ({ node }) => {
+            if (node.type.name === 'codeBlock') {
+              return '';
+            }
             if (node.type.name === 'heading') {
               return `Heading ${String(node.attrs['level'] ?? 1)}`;
             }
@@ -289,6 +318,94 @@ function BlockEditorCanvas({
     },
     [editable],
   );
+
+  const [hyperlinkOpen, setHyperlinkOpen] = React.useState(false);
+  const [hyperlinkTarget, setHyperlinkTarget] =
+    React.useState<HyperlinkTarget | null>(null);
+  const [activeLinkPopover, setActiveLinkPopover] =
+    React.useState<ActiveLinkPopoverState | null>(null);
+
+  const openHyperlinkDialog = React.useCallback(
+    (explicitPos?: number) => {
+      if (!editor.isEditable) return;
+      setActiveLinkPopover(null);
+      setHyperlinkTarget(extractHyperlinkContext(editor, explicitPos));
+      setHyperlinkOpen(true);
+    },
+    [editor],
+  );
+
+  React.useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    const handleSlashHyperlink = () => {
+      openHyperlinkDialog();
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        e.shiftKey &&
+        e.key.toLowerCase() === 'k'
+      ) {
+        e.preventDefault();
+        openHyperlinkDialog();
+      } else if (e.key === 'Escape') {
+        setActiveLinkPopover(null);
+      }
+    };
+
+    container.addEventListener('kreotion:open-hyperlink', handleSlashHyperlink);
+    container.addEventListener('keydown', handleKeyDown);
+    return () => {
+      container.removeEventListener(
+        'kreotion:open-hyperlink',
+        handleSlashHyperlink,
+      );
+      container.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [openHyperlinkDialog]);
+
+  const registerEditorActions = useEditorActionsStore((s) => s.registerEditorActions);
+  const clearEditorActions = useEditorActionsStore((s) => s.clearEditorActions);
+
+  React.useEffect(() => {
+    if (!editable) {
+      clearEditorActions(pageId);
+      return;
+    }
+    registerEditorActions({
+      pageId,
+      insertHeading: () => {
+        editor.chain().focus().toggleHeading({ level: 2 }).run();
+      },
+      insertCodeBlock: () => {
+        editor.chain().focus().setCodeBlock().run();
+      },
+      insertChecklist: () => {
+        editor.chain().focus().toggleTaskList().run();
+      },
+      insertTable: () => {
+        editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
+      },
+      openHyperlinkDialog: () => {
+        openHyperlinkDialog();
+      },
+      focusEditor: () => {
+        editor.chain().focus().run();
+      },
+    });
+    return () => {
+      clearEditorActions(pageId);
+    };
+  }, [
+    editable,
+    editor,
+    pageId,
+    openHyperlinkDialog,
+    registerEditorActions,
+    clearEditorActions,
+  ]);
 
   const handleRestoreDraft = () => {
     if (!blockSync.pendingRecoveryDraft) return;
@@ -329,6 +446,21 @@ function BlockEditorCanvas({
                 title="Redo (⌘⇧Z)"
               >
                 <Redo2 className="h-3.5 w-3.5" />
+              </Button>
+              <div className="mx-1 h-4 w-px bg-border-subtle" />
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-6 px-2 text-xs text-muted-foreground hover:text-foreground"
+                onClick={() => {
+                  openHyperlinkDialog();
+                }}
+                aria-label="Insert or edit hyperlink"
+                title="Insert or edit hyperlink (⌘⇧K)"
+              >
+                <Link2 className="h-3.5 w-3.5" />
+                Link
               </Button>
             </>
           )}
@@ -472,17 +604,52 @@ function BlockEditorCanvas({
       {/* Main Editor Stage */}
       <div ref={containerRef} className="relative">
         <TableControlsBar editor={editor} />
-        <EditorBubbleMenu editor={editor} />
+        <EditorBubbleMenu
+          editor={editor}
+          onOpenHyperlink={() => {
+            openHyperlinkDialog();
+          }}
+        />
         <BlockGutterOverlay editor={editor} containerRef={containerRef} />
+        <LinkActionPopover
+          linkState={activeLinkPopover}
+          editable={editable}
+          onEdit={() => {
+            const pos = activeLinkPopover?.pos;
+            openHyperlinkDialog(pos);
+          }}
+          onRemove={() => {
+            if (activeLinkPopover) {
+              removeHyperlinkFromEditor(editor, {
+                from: activeLinkPopover.pos,
+                to: activeLinkPopover.pos,
+              });
+              setActiveLinkPopover(null);
+            }
+          }}
+          onClose={() => {
+            setActiveLinkPopover(null);
+          }}
+        />
+        <HyperlinkDialog
+          open={hyperlinkOpen}
+          onOpenChange={setHyperlinkOpen}
+          editor={editor}
+          target={hyperlinkTarget}
+        />
         <EditorContent
           editor={editor}
           onClick={(event) => {
             const anchor = (event.target as HTMLElement | null)?.closest('a');
             const href = anchor?.getAttribute('href');
-            if (!href) return;
+            if (!anchor || !href) {
+              setActiveLinkPopover(null);
+              return;
+            }
 
             if (href.startsWith('kreotion://page/')) {
               event.preventDefault();
+              setActiveLinkPopover(null);
               onNavigatePageRef.current(href.slice('kreotion://page/'.length));
               return;
             }
@@ -491,8 +658,7 @@ function BlockEditorCanvas({
             if (href.startsWith('kreotion://note/')) {
               targetName = href.slice('kreotion://note/'.length);
             } else if (
-              !/^https?:\/\//i.test(href) &&
-              !href.startsWith('mailto:') &&
+              !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(href) &&
               /\.md(#.*)?$/i.test(href)
             ) {
               const clean = href.split('#')[0] ?? href;
@@ -507,9 +673,32 @@ function BlockEditorCanvas({
               );
               if (match) {
                 event.preventDefault();
+                setActiveLinkPopover(null);
                 onNavigatePageRef.current(match.id);
+                return;
               }
             }
+
+            event.preventDefault();
+            if (!isSafeLinkUrl(href)) {
+              setActiveLinkPopover(null);
+              return;
+            }
+
+            if (!editable || event.metaKey || event.ctrlKey) {
+              setActiveLinkPopover(null);
+              openExternalLinkSafely(href);
+              return;
+            }
+
+            const rect = anchor.getBoundingClientRect();
+            const docPos = editor.view.posAtDOM(anchor, 0);
+            setActiveLinkPopover({
+              href,
+              top: Math.min(rect.bottom + 6, window.innerHeight - 48),
+              left: Math.max(8, Math.min(rect.left, window.innerWidth - 388)),
+              pos: Math.min(docPos + 1, editor.state.doc.content.size),
+            });
           }}
         />
       </div>

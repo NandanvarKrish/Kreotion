@@ -131,6 +131,7 @@ export const PageNodeSchema = z.object({
   updatedAt: z.string().datetime(),
   lastEditedBy: z.string().uuid().nullable(),
   lastEditedByName: z.string(),
+  tags: z.array(z.string()).optional(),
 });
 export type PageNode = z.infer<typeof PageNodeSchema>;
 

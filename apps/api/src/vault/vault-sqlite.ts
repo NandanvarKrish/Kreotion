@@ -60,8 +60,20 @@ export interface SqlAttachmentRow {
   created_at: string;
 }
 
+export interface SyncPageFtsInput {
+  pageId: string;
+  workspaceId: string;
+  workspaceName: string;
+  title: string;
+  filePath: string;
+  tags: readonly string[];
+  metadataText?: string;
+  bodyText: string;
+}
+
 export class VaultSqliteIndex {
   readonly db: DatabaseSync;
+  needsFtsRebuild = false;
 
   constructor(dbPath: string) {
     this.db = new DatabaseSync(dbPath, {
@@ -150,13 +162,98 @@ export class VaultSqliteIndex {
         PRIMARY KEY (source_page_id, link_text)
       );
 
+      CREATE TABLE IF NOT EXISTS page_tags (
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+        tag TEXT NOT NULL,
+        PRIMARY KEY (page_id, tag)
+      );
+      CREATE INDEX IF NOT EXISTS idx_page_tags_workspace_tag
+        ON page_tags(workspace_id, tag);
+
+      CREATE TABLE IF NOT EXISTS recent_pages (
+        page_id TEXT PRIMARY KEY REFERENCES pages(id) ON DELETE CASCADE,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        last_opened_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_recent_pages_workspace_opened
+        ON recent_pages(workspace_id, last_opened_at DESC);
+
+      CREATE TABLE IF NOT EXISTS workspace_tasks (
+        id TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        page_id TEXT REFERENCES pages(id) ON DELETE SET NULL,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        completed INTEGER NOT NULL DEFAULT 0,
+        priority TEXT NOT NULL DEFAULT 'medium',
+        due_date TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_workspace_tasks_ws
+        ON workspace_tasks(workspace_id, completed, due_date);
+
+      CREATE TABLE IF NOT EXISTS markdown_task_meta (
+        task_key TEXT PRIMARY KEY,
+        workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+        description TEXT NOT NULL DEFAULT '',
+        priority TEXT NOT NULL DEFAULT 'medium',
+        due_date TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+    `);
+
+    const ftsCols = this.db
+      .prepare('PRAGMA table_info(pages_fts)')
+      .all() as unknown as Array<{ name: string }>;
+    const ftsColSet = new Set(ftsCols.map((c) => c.name));
+    const hasExpectedFtsSchema =
+      ftsCols.length > 0 &&
+      ftsColSet.has('file_path') &&
+      ftsColSet.has('workspace_name') &&
+      ftsColSet.has('tags_text') &&
+      ftsColSet.has('body_text');
+
+    if (!hasExpectedFtsSchema) {
+      if (ftsCols.length > 0) {
+        this.db.exec('DROP TABLE IF EXISTS pages_fts;');
+      }
+      this.createFtsTable();
+      this.needsFtsRebuild = true;
+    } else {
+      const pageCountRow = this.db
+        .prepare('SELECT COUNT(*) AS count FROM pages WHERE is_deleted = 0')
+        .get() as { count: number } | undefined;
+      const ftsCountRow = this.db
+        .prepare('SELECT COUNT(*) AS count FROM pages_fts')
+        .get() as { count: number } | undefined;
+      if ((pageCountRow?.count ?? 0) > 0 && (ftsCountRow?.count ?? 0) === 0) {
+        this.needsFtsRebuild = true;
+      }
+    }
+  }
+
+  private createFtsTable(): void {
+    this.db.exec(`
       CREATE VIRTUAL TABLE IF NOT EXISTS pages_fts USING fts5(
         page_id UNINDEXED,
         workspace_id UNINDEXED,
         title,
-        body_text
+        file_path,
+        workspace_name,
+        tags_text,
+        body_text,
+        tokenize="unicode61 tokenchars '_-'"
       );
     `);
+  }
+
+  recreateFtsTable(): void {
+    this.db.exec('DROP TABLE IF EXISTS pages_fts;');
+    this.createFtsTable();
   }
 
   runTransaction<T>(fn: () => T): T {
@@ -171,17 +268,50 @@ export class VaultSqliteIndex {
     }
   }
 
-  syncPageFts(pageId: string, workspaceId: string, title: string, bodyText: string): void {
-    this.db.prepare('DELETE FROM pages_fts WHERE page_id = ?').run(pageId);
+  syncPageFts(input: SyncPageFtsInput): void {
+    const tagsAndMeta = [
+      ...input.tags,
+      input.metadataText ?? '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+    this.db.prepare('DELETE FROM pages_fts WHERE page_id = ?').run(input.pageId);
     this.db
       .prepare(
-        'INSERT INTO pages_fts (page_id, workspace_id, title, body_text) VALUES (?, ?, ?, ?)',
+        `INSERT INTO pages_fts (
+           page_id, workspace_id, title, file_path, workspace_name, tags_text, body_text
+         ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(pageId, workspaceId, title, bodyText);
+      .run(
+        input.pageId,
+        input.workspaceId,
+        input.title,
+        input.filePath,
+        input.workspaceName,
+        tagsAndMeta,
+        input.bodyText,
+      );
   }
 
   removePageFts(pageId: string): void {
     this.db.prepare('DELETE FROM pages_fts WHERE page_id = ?').run(pageId);
+  }
+
+  syncPageTags(pageId: string, workspaceId: string, tags: readonly string[]): void {
+    this.db.prepare('DELETE FROM page_tags WHERE page_id = ?').run(pageId);
+    if (tags.length === 0) {
+      return;
+    }
+    const insertTag = this.db.prepare(
+      'INSERT OR IGNORE INTO page_tags (workspace_id, page_id, tag) VALUES (?, ?, ?)',
+    );
+    for (const tag of tags) {
+      insertTag.run(workspaceId, pageId, tag);
+    }
+  }
+
+  removePageTags(pageId: string): void {
+    this.db.prepare('DELETE FROM page_tags WHERE page_id = ?').run(pageId);
   }
 
   close(): void {

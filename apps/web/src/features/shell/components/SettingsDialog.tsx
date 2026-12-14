@@ -59,9 +59,11 @@ const THEME_OPTIONS: Array<{
 ];
 
 const SHORTCUTS = [
-  { label: 'Quick search', keys: ['⌘', 'K'] },
+  { label: 'Command Palette', keys: ['⌘', 'K'] },
+  { label: 'Global Search', keys: ['⌘', '⇧', 'F'] },
+  { label: 'Insert / Edit Hyperlink', keys: ['⌘', '⇧', 'K'] },
   { label: 'Toggle sidebar', keys: ['⌘', '\\'] },
-  { label: 'Navigate search results', keys: ['↑', '↓'] },
+  { label: 'Navigate palette & search results', keys: ['↑', '↓'] },
   { label: 'Close dialog or menu', keys: ['Esc'] },
 ];
 

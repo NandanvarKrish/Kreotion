@@ -8,7 +8,7 @@ import {
   Star,
   Trash2,
 } from 'lucide-react';
-import type { PageNode, PageVisibility } from '@kreotion/shared';
+import { compareOrderKeys, type PageNode, type PageVisibility } from '@kreotion/shared';
 import {
   ContextMenu,
   ContextMenuContent,
@@ -59,7 +59,7 @@ export function SidebarPageTree({
     () =>
       pages
         .filter((p) => p.parentId === parentId)
-        .sort((a, b) => a.orderKey.localeCompare(b.orderKey)),
+        .sort((a, b) => compareOrderKeys(a.orderKey, b.orderKey)),
     [pages, parentId],
   );
 

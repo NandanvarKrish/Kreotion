@@ -3,11 +3,13 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
   extractMarkdownReferences,
+  extractTagsFromFrontmatter,
   generateSequentialOrderKeys,
   ImportExecuteRequestSchema,
   ImportPreviewRequestSchema,
   parseMarkdownToBlocks,
   parseYamlFrontmatter,
+  setTagsInFrontmatter,
   type CreatePageRequest,
   type ImportConflictItem,
   type ImportExecuteRequest,
@@ -146,27 +148,11 @@ function mergeTagsFrontmatter(
   extraFm: Record<string, unknown>,
   inlineTags: string[],
 ): Record<string, unknown> {
-  if (inlineTags.length === 0) return extraFm;
-  const existing = extraFm['tags'];
-  const merged = new Set<string>();
-  if (Array.isArray(existing)) {
-    for (const item of existing) {
-      if (typeof item === 'string' && item.trim()) {
-        merged.add(item.trim());
-      }
-    }
-  } else if (typeof existing === 'string' && existing.trim()) {
-    for (const part of existing.split(',')) {
-      if (part.trim()) merged.add(part.trim());
-    }
+  const existing = extractTagsFromFrontmatter(extraFm);
+  if (inlineTags.length === 0 && existing.length === 0) {
+    return setTagsInFrontmatter(extraFm, []);
   }
-  for (const tag of inlineTags) {
-    merged.add(tag);
-  }
-  return {
-    ...extraFm,
-    tags: [...merged],
-  };
+  return setTagsInFrontmatter(extraFm, [...existing, ...inlineTags]);
 }
 
 function deriveNoteTitle(cleanRelPath: string, frontmatter: Record<string, unknown>): string {
@@ -813,6 +799,8 @@ export async function executeMarkdownImport(
           .run(JSON.stringify(customFm), pageId);
       }
 
+      host.sqlite.syncPageTags(pageId, workspaceId, extractTagsFromFrontmatter(customFm));
+
       const relNoExt = cleanRel.replace(/\.(md|markdown)$/i, '').toLowerCase();
       const baseNoExt = path.posix.basename(relNoExt).toLowerCase();
       targetResolutionMap.set(cleanRel.toLowerCase(), pageId);
@@ -874,7 +862,22 @@ export async function executeMarkdownImport(
         });
       } else {
         await host.writePageMarkdownFile(ws.folder_name, pageRow, '');
-        host.sqlite.syncPageFts(staged.pageId, workspaceId, staged.title, '');
+        let pageTags: string[] = [];
+        try {
+          const parsedFm = JSON.parse(pageRow.frontmatter_json) as Record<string, unknown>;
+          pageTags = extractTagsFromFrontmatter(parsedFm);
+        } catch {
+          pageTags = [];
+        }
+        host.sqlite.syncPageFts({
+          pageId: staged.pageId,
+          workspaceId,
+          workspaceName: ws.name,
+          title: staged.title,
+          filePath: pageRow.file_path,
+          tags: pageTags,
+          bodyText: '',
+        });
       }
 
       // Refresh page_links index

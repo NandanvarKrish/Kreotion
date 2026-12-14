@@ -311,7 +311,14 @@ export function createApiHandler(
         const workspaceId = assertUuid(wsPagesMatch[1], 'workspace ID');
         const vault = await vaultManager.getService();
         if (method === 'GET') {
-          sendSuccess(res, env.CORS_ORIGIN, 200, vault.listPages(workspaceId));
+          const tagsParam = url.searchParams.get('tags');
+          const filterTags = tagsParam
+            ? tagsParam
+                .split(',')
+                .map((t) => t.trim())
+                .filter(Boolean)
+            : undefined;
+          sendSuccess(res, env.CORS_ORIGIN, 200, vault.listPages(workspaceId, filterTags));
           return;
         }
         if (method === 'POST') {
@@ -328,13 +335,165 @@ export function createApiHandler(
         }
       }
 
+      const wsTagsMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/tags$/);
+      if (wsTagsMatch) {
+        const workspaceId = assertUuid(wsTagsMatch[1], 'workspace ID');
+        const vault = await vaultManager.getService();
+        if (method === 'GET') {
+          sendSuccess(res, env.CORS_ORIGIN, 200, await vault.listWorkspaceTags(workspaceId));
+          return;
+        }
+        if (method === 'POST') {
+          const body = (await readJsonBody(req)) as { tag: string };
+          sendSuccess(
+            res,
+            env.CORS_ORIGIN,
+            201,
+            await vault.createWorkspaceTag(workspaceId, body),
+          );
+          return;
+        }
+        if (method === 'PATCH') {
+          const body = (await readJsonBody(req)) as { oldTag: string; newTag: string };
+          sendSuccess(
+            res,
+            env.CORS_ORIGIN,
+            200,
+            await vault.renameWorkspaceTag(workspaceId, body),
+          );
+          return;
+        }
+        if (method === 'DELETE') {
+          const tagParam = url.searchParams.get('tag') ?? '';
+          sendSuccess(
+            res,
+            env.CORS_ORIGIN,
+            200,
+            await vault.deleteWorkspaceTag(workspaceId, tagParam),
+          );
+          return;
+        }
+      }
+
+      if (method === 'GET' && pathname === '/api/search') {
+        const vault = await vaultManager.getService();
+        const query = url.searchParams.get('q') ?? '';
+        const rawWsId = url.searchParams.get('workspaceId');
+        const workspaceId = rawWsId ? assertUuid(rawWsId, 'workspace ID') : undefined;
+        const rawLimit = Number(url.searchParams.get('limit') ?? '30');
+        const limit = Number.isFinite(rawLimit) ? rawLimit : 30;
+        sendSuccess(
+          res,
+          env.CORS_ORIGIN,
+          200,
+          await vault.searchPagesGlobal({
+            query,
+            ...(workspaceId ? { workspaceId } : {}),
+            limit,
+          }),
+        );
+        return;
+      }
+
+      if (method === 'POST' && pathname === '/api/search/rebuild') {
+        const vault = await vaultManager.getService();
+        sendSuccess(res, env.CORS_ORIGIN, 200, await vault.rebuildSearchIndex());
+        return;
+      }
+
       const wsSearchMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/search$/);
       if (method === 'GET' && wsSearchMatch) {
         const workspaceId = assertUuid(wsSearchMatch[1], 'workspace ID');
         const vault = await vaultManager.getService();
         const query = url.searchParams.get('q') ?? '';
-        sendSuccess(res, env.CORS_ORIGIN, 200, vault.searchPages(workspaceId, query));
+        sendSuccess(
+          res,
+          env.CORS_ORIGIN,
+          200,
+          await vault.searchPagesGlobal({ query, workspaceId }),
+        );
         return;
+      }
+
+      const wsRecentMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/recent$/);
+      if (wsRecentMatch) {
+        const workspaceId = assertUuid(wsRecentMatch[1], 'workspace ID');
+        const vault = await vaultManager.getService();
+        if (method === 'GET') {
+          const rawLimit = Number(url.searchParams.get('limit') ?? '25');
+          const limit = Number.isFinite(rawLimit) ? rawLimit : 25;
+          sendSuccess(res, env.CORS_ORIGIN, 200, await vault.listRecentPages(workspaceId, limit));
+          return;
+        }
+        if (method === 'DELETE') {
+          await vault.clearRecentPages(workspaceId);
+          sendSuccess(res, env.CORS_ORIGIN, 200, { cleared: true });
+          return;
+        }
+      }
+
+      const wsRecentItemMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/recent\/([^/]+)$/,
+      );
+      if (method === 'DELETE' && wsRecentItemMatch) {
+        const workspaceId = assertUuid(wsRecentItemMatch[1], 'workspace ID');
+        const pageId = assertUuid(wsRecentItemMatch[2], 'page ID');
+        const vault = await vaultManager.getService();
+        sendSuccess(
+          res,
+          env.CORS_ORIGIN,
+          200,
+          await vault.removeRecentPage(workspaceId, pageId),
+        );
+        return;
+      }
+
+      const wsTasksMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/tasks$/);
+      if (wsTasksMatch) {
+        const workspaceId = assertUuid(wsTasksMatch[1], 'workspace ID');
+        const vault = await vaultManager.getService();
+        if (method === 'GET') {
+          sendSuccess(res, env.CORS_ORIGIN, 200, vault.listWorkspaceTasks(workspaceId));
+          return;
+        }
+        if (method === 'POST') {
+          const body = await readJsonBody(req);
+          sendSuccess(
+            res,
+            env.CORS_ORIGIN,
+            201,
+            await vault.createWorkspaceTask(workspaceId, body),
+          );
+          return;
+        }
+      }
+
+      const wsTaskItemMatch = pathname.match(
+        /^\/api\/workspaces\/([^/]+)\/tasks\/([^/]+)$/,
+      );
+      if (wsTaskItemMatch) {
+        const workspaceId = assertUuid(wsTaskItemMatch[1], 'workspace ID');
+        const taskId = decodeURIComponent(wsTaskItemMatch[2] ?? '');
+        const vault = await vaultManager.getService();
+        if (method === 'PATCH') {
+          const body = await readJsonBody(req);
+          sendSuccess(
+            res,
+            env.CORS_ORIGIN,
+            200,
+            await vault.updateWorkspaceTask(workspaceId, taskId, body),
+          );
+          return;
+        }
+        if (method === 'DELETE') {
+          sendSuccess(
+            res,
+            env.CORS_ORIGIN,
+            200,
+            await vault.deleteWorkspaceTask(workspaceId, taskId),
+          );
+          return;
+        }
       }
 
       const pageMatch = pathname.match(/^\/api\/pages\/([^/]+)$/);
@@ -365,6 +524,14 @@ export function createApiHandler(
         const pageId = assertUuid(pageDuplicateMatch[1], 'page ID');
         const vault = await vaultManager.getService();
         sendSuccess(res, env.CORS_ORIGIN, 201, await vault.duplicatePage(pageId));
+        return;
+      }
+
+      const pageOpenMatch = pathname.match(/^\/api\/pages\/([^/]+)\/open$/);
+      if (method === 'POST' && pageOpenMatch) {
+        const pageId = assertUuid(pageOpenMatch[1], 'page ID');
+        const vault = await vaultManager.getService();
+        sendSuccess(res, env.CORS_ORIGIN, 200, await vault.recordPageOpen(pageId));
         return;
       }
 
