@@ -27,12 +27,20 @@ export async function apiRequest<T>(
 ): Promise<T> {
   let response: Response;
   try {
+    const signal =
+      typeof AbortSignal !== 'undefined' &&
+      typeof AbortSignal.timeout === 'function'
+        ? AbortSignal.timeout(15_000)
+        : undefined;
     response = await fetch(resolveApiUrl(path), {
       method: options.method ?? 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
+      ...(options.body !== undefined
+        ? {
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(options.body),
+          }
+        : {}),
+      ...(signal ? { signal } : {}),
     });
   } catch {
     throw new Error(

@@ -301,4 +301,56 @@ describe('YAML Frontmatter & Markdown Codec', () => {
     expect(clearedFm['tags']).toBeUndefined();
     expect(clearedFm['author']).toBe('Ada');
   });
+
+  it('handles nested YAML metadata, quoted inline arrays, toggle blocks, mixed fences, and obfuscated unsafe links', () => {
+    const yaml = [
+      '---',
+      'title: "- Lead Note"',
+      'labels: ["alpha, beta", gamma]',
+      'author:',
+      '  name: Alice',
+      '---',
+      '<details>',
+      '<summary>Release Notes</summary>',
+      '',
+      'Item details inside toggle.',
+      '',
+      '</details>',
+      '',
+      '`````md',
+      '```',
+      '~~~~',
+      '`````',
+      '',
+      '![Safe](./img.png)',
+      '![Bad](java\tscript:alert(1))',
+      '[Blocked](vbscript:msgbox(1))',
+    ].join('\n');
+
+    const fm = parseYamlFrontmatter(yaml);
+    expect(fm.data['title']).toBe('- Lead Note');
+    expect(fm.data['labels']).toEqual(['alpha, beta', 'gamma']);
+    expect(fm.data['author']).toEqual({ name: 'Alice' });
+    expect(fm.data['name']).toBeUndefined();
+
+    const blocks = markdownToBlockRecords(fm.body, {
+      workspaceId: '11111111-1111-4111-8111-111111111111',
+      pageId: '22222222-2222-4222-8222-222222222222',
+      createdAt: '2026-12-15T00:00:00.000Z',
+      updatedAt: '2026-12-15T00:00:00.000Z',
+      createUuid: (() => {
+        let i = 0;
+        return () => `00000000-0000-4000-8000-0000000002${String(++i).padStart(2, '0')}`;
+      })(),
+    });
+
+    expect(blocks.some((b) => b.type === 'toggleBlock')).toBe(true);
+    const codeBlock = blocks.find((b) => b.type === 'codeBlock');
+    expect(codeBlock).toBeDefined();
+    const out = blocksToMarkdownBody(blocks);
+    expect(out).toContain('<details>\n<summary>Release Notes</summary>');
+    expect(out).toContain('````md');
+    expect(out).not.toContain('script:alert');
+    expect(out).not.toContain('vbscript:');
+  });
 });

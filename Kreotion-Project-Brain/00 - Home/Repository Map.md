@@ -14,20 +14,22 @@ related:
 
 # Repository Map
 
-Verified file-system topology of `/Users/krishnandanvar/Documents/Kreotion` (excluding `node_modules/`, `dist/`, `.git/`).
+Verified file-system topology of the Kreotion monorepo (excluding `node_modules/`, `dist/`, `.git/`).
 
 ```text
 Kreotion/
+├── .env.example                        # Root environment template (API_PORT, CORS_ORIGIN, KREOTION_VAULT_PATH, VITE_API_URL)
 ├── .gitignore
-├── LICENSE
-├── README.md                           # Minimal placeholder ("# Kreotion")
+├── LICENSE                             # MIT License
+├── README.md                           # Public repository documentation
 ├── eslint.config.mjs                   # Root ESLint flat config (strictTypeChecked, react-hooks, react-refresh)
 ├── package.json                        # Root workspaces: apps/*, packages/*
 ├── package-lock.json
 ├── tsconfig.base.json                  # ES2022 strict TypeScript compiler defaults
 ├── scripts/
-│   └── dev.mjs                         # Spawns `npm run dev:api` and `npm run dev:web` concurrently
-├── docs/                               # Design & planning docs (some pre-date local-vault pivot)
+│   ├── dev.mjs                         # Spawns `npm run dev:api` (:4000) and `npm run dev:web` (:3000)
+│   └── start.mjs                       # Runs built API (:4000) + static web server (:3000)
+├── docs/                               # Synchronized engineering architecture, specs, roadmap & changelog
 │   ├── AI_ARCHITECTURE.md
 │   ├── ARCHITECTURE.md
 │   ├── CHANGELOG.md

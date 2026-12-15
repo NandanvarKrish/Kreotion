@@ -20,6 +20,7 @@ export function EquationBlockView({
         displayMode: true,
         throwOnError: false,
         strict: false,
+        maxSize: 50,
       });
     } catch {
       return '';

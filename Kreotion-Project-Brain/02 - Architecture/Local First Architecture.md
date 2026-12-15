@@ -31,14 +31,16 @@ Default root: `~/KreotionVault` (configured via `KREOTION_VAULT_PATH` or `~/.kre
 <VaultRoot>/
 ├── .kreotion/
 │   ├── config.json                     # Vault version & persisted activeWorkspaceId
-│   ├── index.db                        # SQLite DB (WAL mode, FK ON, FTS5)
-│   └── metadata/<workspaceId>.json     # Workspace metadata backup copies
+│   ├── index.db                        # SQLite DB (WAL mode, busy_timeout=5000, FK ON, 9 tables, 7-col FTS5)
+│   └── metadata/
+│       ├── <workspaceId>.json          # Workspace metadata + tagCatalog backup copies
+│       └── recent-activity.json        # Cross-restart persisted recent page visits
 └── Workspaces/
     └── <Workspace Folder>/
-        ├── workspace.json              # Authoritative workspace identity metadata
+        ├── workspace.json              # Authoritative workspace identity metadata & tagCatalog
         ├── Pages/                      # Markdown notes (.md) & nested subfolders matching page title
         ├── Attachments/                # Page-scoped (<pageId>/) and imported/ binary assets
-        ├── Databases/                  # Created empty (reserved for future database engine)
+        ├── Databases/                  # Task manager JSON stores (`tasks.json`, `markdown-task-meta.json`)
         └── Templates/                  # Created empty (reserved for future templates engine)
 ```
 
@@ -46,9 +48,9 @@ Default root: `~/KreotionVault` (configured via `KREOTION_VAULT_PATH` or `~/.kre
 
 ## Reconciliation & Sync Mechanics (`KreotionVaultService`)
 
-1. **Startup & `/api/vault` Sync:** `reconcileVault()` scans `Workspaces/*/workspace.json` and recursively walks `Pages/**/*.md`.
-2. **Hash-Based Differential Re-Indexing:** Computes `sha256` of every `.md` file; if `content_hash` differs from SQLite (external edit in Obsidian/VS Code) or the page is new on disk, parses YAML frontmatter & Markdown blocks (`parseMarkdownToBlocks`), repopulates `blocks` and `pages_fts`, and resolves parent hierarchy by matching frontmatter `parentId` or enclosing folder note (`Folder.md` -> `Folder/Child.md`).
-3. **Resilience:** Missing `config.json` is auto-created; corrupted `config.json` is backed up to `config.corrupted-<timestamp>.json` with warning logged; missing `.md` parent folder or invalid frontmatter generates non-fatal `warnings`.
+1. **Startup & `/api/vault` Sync:** `reconcileVault()` scans `Workspaces/*/workspace.json`, hydrates `Databases/{tasks,markdown-task-meta}.json` and `.kreotion/metadata/recent-activity.json`, and recursively walks `Pages/**/*.md`.
+2. **Hash-Based Differential Re-Indexing:** Computes `sha256` of every `.md` file; if `content_hash` differs from SQLite (external edit in Obsidian/VS Code) or the page is new on disk, parses YAML frontmatter (including `tags`) & Markdown blocks (`parseMarkdownToBlocks`), repopulates `blocks`, `page_tags`, and `pages_fts`, and resolves parent hierarchy safely using cycle guards, topological parent-first ordering, and swapped-path temp staging.
+3. **Resilience:** Missing `config.json` is auto-created; corrupted `config.json` is backed up to `config.corrupted-<timestamp>.json` with warning logged; missing `.md` parent folder or invalid frontmatter generates bounded non-fatal `warnings`.
 
 ---
 

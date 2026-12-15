@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { ThemePreference } from '@kreotion/shared';
+import { ThemePreferenceSchema, type ThemePreference } from '@kreotion/shared';
 
 interface ThemeState {
   preference: ThemePreference;
@@ -46,8 +46,13 @@ export const useThemeStore = create<ThemeState>()(
       partialize: (state) => ({ preference: state.preference }),
       onRehydrateStorage: () => (state) => {
         if (state) {
-          const resolved = resolveTheme(state.preference);
+          const parsedPref = ThemePreferenceSchema.safeParse(state.preference);
+          const safePreference: ThemePreference = parsedPref.success
+            ? parsedPref.data
+            : 'system';
+          const resolved = resolveTheme(safePreference);
           applyThemeClass(resolved);
+          state.preference = safePreference;
           state.resolvedTheme = resolved;
         }
       },

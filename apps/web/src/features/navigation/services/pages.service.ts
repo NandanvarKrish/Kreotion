@@ -190,7 +190,7 @@ export async function removeRecentPageRecord(
   pageId: string,
 ): Promise<RecentPageEntry[]> {
   return apiRequest<RecentPageEntry[]>(
-    `/api/workspaces/${workspaceId}/recent/${pageId}`,
+    `/api/workspaces/${workspaceId}/recent/${encodeURIComponent(pageId)}`,
     { method: 'DELETE' },
   );
 }

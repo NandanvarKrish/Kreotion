@@ -22,8 +22,8 @@ Role of external npm packages used directly in runtime execution (`apps/web`, `a
 
 - **Tiptap & ProseMirror (`@tiptap/*` `^3.35.2`):** Core schema-driven editor engine, BubbleMenu, Suggestions (`/` and `@`), tables, task lists, code highlight, and React NodeView bindings.
 - **Lowlight (`^3.3.0`) & KaTeX (`^0.19.1`):** Client-side syntax highlighting (`CodeBlockView`) and LaTeX math typesetting (`EquationBlockView`).
-- **TanStack Query (`^5.67.1`):** Async data caching, invalidation, loading/error states, and optimistic mutation lifecycle across workspaces, pages, blocks, and search.
-- **Zustand (`^5.0.3`):** Lightweight persisted UI preferences (`kreotion-shell-prefs`, `kreotion-theme`) and transient modal routing state.
+- **TanStack Query (`^5.67.1`):** Async data caching, invalidation, loading/error states, and optimistic mutation lifecycle across workspaces, pages, blocks, tags, recent history, tasks, and search.
+- **Zustand (`^5.0.3`):** Lightweight persisted UI preferences (`kreotion-shell-prefs`, `kreotion-theme`), active timer engine state (`kreotion-productivity`), and transient modal/editor-action state (`useEditorActionsStore`).
 - **Zod (`^3.24.2`):** Single source of truth runtime schema validation across API routes, Vault filesystem configs, and React forms.
 - **Radix UI + Tailwind CSS + CVA + Lucide React:** Accessible modal/menu/popover/tooltip/sheet primitives and styling system.
 

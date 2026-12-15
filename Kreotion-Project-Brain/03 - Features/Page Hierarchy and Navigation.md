@@ -24,8 +24,8 @@ Arbitrary-depth nested pages stored on disk as matching Markdown files & folders
 
 ## Feature Traceability Map
 
-- **UI Entry Points:** `Sidebar` (`SidebarPageTree`), `TopBar` breadcrumbs, `PageViewShell` sub-pages strip, `BlockEditor` internal `<a>` click handler.
-- **State / Hooks:** `useWorkspacePages` (`features/navigation/hooks/useWorkspacePages.ts`), `useShellStore` (`activeRoute`, `expandedPageIds`, `togglePageExpanded`, `setPageExpanded`).
+- **UI Entry Points:** `Sidebar` (`SidebarPageTree` using `React.memo`), `TopBar` breadcrumbs, `PageViewShell` (`PageTagsEditor`, sub-pages strip, title reset guard, `onRecordPageOpen`), `BlockEditor` internal `<a>` click handler.
+- **State / Hooks:** `useWorkspacePages` (`features/navigation/hooks/useWorkspacePages.ts`, supports `tag` / multi-tag filtering via `?tags=`), `useShellStore` (`activeRoute`, `expandedPageIds`, `togglePageExpanded`, `setPageExpanded`).
 - **Frontend Service:** `pages.service.ts` (`fetchWorkspacePages`, `createPageRecord`, `renamePageRecord`, `duplicatePageRecord`).
 - **API Endpoints:** `GET/POST /api/workspaces/:id/pages`, `PATCH/DELETE /api/pages/:id`, `POST /api/pages/:id/duplicate`.
 - **Storage:** `Workspaces/<ws>/Pages/**/*.md` + SQLite `pages` table (`parent_id` FK `ON DELETE CASCADE`, `order_key`, `file_path`, `visibility`).
@@ -34,9 +34,9 @@ Arbitrary-depth nested pages stored on disk as matching Markdown files & folders
 
 ## How It Works
 
-1. **Nested Storage Mapping:** Root page `Engineering` lives at `Pages/Engineering.md`. Adding a child `Specs` places `Pages/Engineering/Specs.md`. Renaming or moving a page via `movePageAndSubtreeOnDisk()` renames its `.md` file and moves any descendant directory `<page>/` on disk while updating descendant `file_path` records in SQLite.
-2. **Cycle Guard:** `updatePage` rejects `nextParentId === pageId` with `VaultValidationError`.
-3. **Tree Rendering & Visibility Split:** `Sidebar` filters `activePages` into `workspace` (`Workspace`) and `shared` (`Shared`) sections, sorting siblings by `orderKey.localeCompare`. Clicking a page auto-expands parent when creating a sub-page.
+1. **Nested Storage Mapping:** Root page `Engineering` lives at `Pages/Engineering.md`. Adding a child `Specs` places `Pages/Engineering/Specs.md`. Renaming or moving a page via `movePageAndSubtreeOnDisk()` renames its `.md` file (including case-only renames via temp staging) and moves any descendant directory `<page>/` on disk while updating descendant `file_path` records in SQLite (`LIKE` queries use `ESCAPE '\'`).
+2. **Full Ancestor Cycle Guard:** `updatePage` rejects `nextParentId === pageId` and traverses ancestor links to prevent circular parent cycles with `VaultValidationError`.
+3. **Tree Rendering & Visibility Split:** `SidebarPageTree` builds an `O(N)` `childrenByParent` lookup map, filters `activePages` into `workspace` (`Workspace`) and `shared` (`Shared`) sections, and sorts siblings using `compareOrderKeys`. Inline rename handles Radix `DropdownMenuContent` `onCloseAutoFocus` / `requestAnimationFrame` focus safely. Clicking a page auto-expands parent when creating a sub-page.
 4. **Internal Link Navigation:** In `BlockEditor`, clicking links with `kreotion://page/<uuid>`, `kreotion://note/<title>`, or relative `.md` targets resolves the target page ID and invokes `onNavigatePage(targetId)`.
 
 ## Limitations

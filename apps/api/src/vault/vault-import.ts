@@ -437,7 +437,12 @@ function rewriteLinkMarksInContent(
           const href = typeof attrs['href'] === 'string' ? attrs['href'] : '';
           let rawTarget: string | null = null;
           if (href.startsWith('kreotion://note/')) {
-            rawTarget = href.slice('kreotion://note/'.length);
+            const rawSlice = href.slice('kreotion://note/'.length);
+            try {
+              rawTarget = decodeURIComponent(rawSlice);
+            } catch {
+              rawTarget = rawSlice;
+            }
           } else if (
             href &&
             !/^https?:\/\//i.test(href) &&
@@ -445,7 +450,12 @@ function rewriteLinkMarksInContent(
             !href.startsWith('kreotion://page/') &&
             /\.md(#.*)?$/i.test(href)
           ) {
-            rawTarget = href.split('#')[0] ?? href;
+            const stripped = href.split('#')[0] ?? href;
+            try {
+              rawTarget = decodeURIComponent(stripped);
+            } catch {
+              rawTarget = stripped;
+            }
           }
 
           if (rawTarget !== null) {

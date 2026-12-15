@@ -23,6 +23,40 @@ function unquoteYamlString(raw: string): string {
   return trimmed;
 }
 
+function splitYamlInlineList(inner: string): string[] {
+  const parts: string[] = [];
+  let current = '';
+  let quote: '"' | "'" | null = null;
+  for (let i = 0; i < inner.length; i += 1) {
+    const ch = inner[i] ?? '';
+    if (quote) {
+      if (ch === '\\' && quote === '"' && i + 1 < inner.length) {
+        current += ch + (inner[i + 1] ?? '');
+        i += 1;
+        continue;
+      }
+      if (ch === quote) {
+        quote = null;
+      }
+      current += ch;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      current += ch;
+      continue;
+    }
+    if (ch === ',') {
+      parts.push(current);
+      current = '';
+      continue;
+    }
+    current += ch;
+  }
+  parts.push(current);
+  return parts;
+}
+
 function parseYamlScalar(raw: string): unknown {
   const trimmed = raw.trim();
   if (trimmed === '' || trimmed === 'null' || trimmed === '~') return null;
@@ -32,7 +66,7 @@ function parseYamlScalar(raw: string): unknown {
   if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
     const inner = trimmed.slice(1, -1).trim();
     if (!inner) return [];
-    return inner.split(',').map((item) => parseYamlScalar(item));
+    return splitYamlInlineList(inner).map((item) => parseYamlScalar(item));
   }
   return unquoteYamlString(trimmed);
 }
@@ -72,7 +106,7 @@ export function parseYamlFrontmatter(markdown: string): ParsedFrontmatter {
     .replace(/^\n/, '');
 
   const data: Record<string, unknown> = {};
-  let currentArrayKey: string | null = null;
+  let currentBlockKey: string | null = null;
 
   for (const rawLine of frontmatterLines) {
     const line = rawLine.trimEnd();
@@ -81,15 +115,36 @@ export function parseYamlFrontmatter(markdown: string): ParsedFrontmatter {
     }
 
     const listMatch = line.match(/^\s*-\s+(.*)$/);
-    if (listMatch && currentArrayKey) {
-      const existing = data[currentArrayKey];
+    if (listMatch && currentBlockKey) {
+      const existing = data[currentBlockKey];
       const arr = Array.isArray(existing) ? existing : [];
       arr.push(parseYamlScalar(listMatch[1] ?? ''));
-      data[currentArrayKey] = arr;
+      data[currentBlockKey] = arr;
       continue;
     }
 
-    currentArrayKey = null;
+    // Preserve indented child properties under an empty parent key as a nested object
+    if (/^\s+/.test(line) && currentBlockKey) {
+      const colonIdx = line.indexOf(':');
+      if (colonIdx > 0) {
+        const nestedKey = line.slice(0, colonIdx).trim();
+        const nestedRest = line.slice(colonIdx + 1).trim();
+        if (nestedKey) {
+          const existingParent = data[currentBlockKey];
+          const nestedObj =
+            existingParent &&
+            typeof existingParent === 'object' &&
+            !Array.isArray(existingParent)
+              ? (existingParent as Record<string, unknown>)
+              : {};
+          nestedObj[nestedKey] = nestedRest === '' ? null : parseYamlScalar(nestedRest);
+          data[currentBlockKey] = nestedObj;
+          continue;
+        }
+      }
+    }
+
+    currentBlockKey = null;
     const colonIdx = line.indexOf(':');
     if (colonIdx <= 0) {
       continue;
@@ -101,7 +156,7 @@ export function parseYamlFrontmatter(markdown: string): ParsedFrontmatter {
 
     if (rest === '') {
       data[key] = [];
-      currentArrayKey = key;
+      currentBlockKey = key;
     } else {
       data[key] = parseYamlScalar(rest);
     }
@@ -116,7 +171,7 @@ function serializeYamlValue(value: unknown): string {
   if (typeof value === 'string') {
     if (
       value === '' ||
-      /[:#\n\r"'{}[\],&*?|<>=!%@`]|^\s|\s$|^(true|false|null|~|-?\d+(\.\d+)?)$/i.test(
+      /^[-!#&*|>%@`]|[:\n\r"'{}[\],]|^\s|\s$|^(true|false|null|~|-?\d+(\.\d+)?)$/i.test(
         value,
       )
     ) {

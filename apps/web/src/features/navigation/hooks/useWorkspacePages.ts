@@ -106,6 +106,7 @@ export function useWorkspacePages(workspaceId: string | null) {
       void queryClient.invalidateQueries({ queryKey: tagKeys.workspace(workspaceId) });
       void queryClient.invalidateQueries({ queryKey: recentKeys.workspace(workspaceId) });
       void queryClient.invalidateQueries({ queryKey: ['tasks', workspaceId] });
+      void queryClient.invalidateQueries({ queryKey: ['search'] });
     }
   }, [queryClient, workspaceId]);
 
@@ -153,7 +154,7 @@ export function useWorkspacePages(workspaceId: string | null) {
   });
 
   const trashMutation = useMutation({
-    mutationFn: (pageId: string) => {
+    mutationFn: async (pageId: string) => {
       const idsToTrash = new Set<string>([pageId]);
       let added = true;
       while (added) {
@@ -165,11 +166,13 @@ export function useWorkspacePages(workspaceId: string | null) {
           }
         }
       }
-      return movePageToTrashRecord([...idsToTrash]);
+      const list = [...idsToTrash];
+      await movePageToTrashRecord(list);
+      return list;
     },
-    onSuccess: (_data, pageId) => {
+    onSuccess: (trashedIds) => {
       invalidate();
-      if (activeRoute.kind === 'page' && activeRoute.pageId === pageId) {
+      if (activeRoute.kind === 'page' && trashedIds.includes(activeRoute.pageId)) {
         navigate({ kind: 'home' });
       }
     },

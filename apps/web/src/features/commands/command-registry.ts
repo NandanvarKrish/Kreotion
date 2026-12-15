@@ -357,8 +357,8 @@ export function buildCommandRegistry(ctx: CommandContext): PaletteCommand[] {
     });
   }
 
-  // Dynamic Navigation: workspace pages (up to 40 active pages cleanly ordered)
-  for (const page of ctx.activePages.slice(0, 40)) {
+  // Dynamic Navigation: workspace pages (up to 150 active pages cleanly ordered)
+  for (const page of ctx.activePages.slice(0, 150)) {
     const labelParts = [page.visibility === 'shared' ? 'Shared' : 'Workspace'];
     if (page.isFavorite) labelParts.push('Favorite');
     candidates.push({

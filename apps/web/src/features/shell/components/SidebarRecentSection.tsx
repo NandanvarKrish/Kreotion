@@ -31,13 +31,17 @@ export function SidebarRecentSection({
   const [expanded, setExpanded] = React.useState(true);
   const [confirmClearOpen, setConfirmClearOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
+  const [clearError, setClearError] = React.useState<string | null>(null);
 
   const handleConfirmClear = React.useCallback(async () => {
     if (!onClearRecentPages) return;
     setBusy(true);
+    setClearError(null);
     try {
       await onClearRecentPages();
       setConfirmClearOpen(false);
+    } catch (err) {
+      setClearError(err instanceof Error ? err.message : 'Unable to clear recent history');
     } finally {
       setBusy(false);
     }
@@ -153,6 +157,7 @@ export function SidebarRecentSection({
               actual workspace pages and Markdown files will not be deleted.
             </DialogDescription>
           </DialogHeader>
+          {clearError && <p className="text-xs text-destructive">{clearError}</p>}
           <DialogFooter>
             <Button
               type="button"

@@ -240,16 +240,26 @@ export const WorkspaceTaskSchema = z.object({
 });
 export type WorkspaceTask = z.infer<typeof WorkspaceTaskSchema>;
 
+const IsoDateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Due date must be in YYYY-MM-DD format')
+  .refine((val) => {
+    const [y, m, d] = val.split('-').map(Number);
+    if (!y || !m || !d) return false;
+    const candidate = new Date(Date.UTC(y, m - 1, d));
+    return (
+      candidate.getUTCFullYear() === y &&
+      candidate.getUTCMonth() === m - 1 &&
+      candidate.getUTCDate() === d
+    );
+  }, 'Invalid calendar date');
+
 export const CreateWorkspaceTaskInputSchema = z.object({
   title: z.string().trim().min(1).max(300),
   description: z.string().max(4000).optional(),
   completed: z.boolean().optional(),
   priority: TaskPrioritySchema.optional(),
-  dueDate: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .nullable()
-    .optional(),
+  dueDate: IsoDateSchema.nullable().optional(),
   pageId: z.string().uuid().nullable().optional(),
 });
 export type CreateWorkspaceTaskInput = z.infer<typeof CreateWorkspaceTaskInputSchema>;
@@ -259,11 +269,7 @@ export const UpdateWorkspaceTaskInputSchema = z.object({
   description: z.string().max(4000).optional(),
   completed: z.boolean().optional(),
   priority: TaskPrioritySchema.optional(),
-  dueDate: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .nullable()
-    .optional(),
+  dueDate: IsoDateSchema.nullable().optional(),
   pageId: z.string().uuid().nullable().optional(),
 });
 export type UpdateWorkspaceTaskInput = z.infer<typeof UpdateWorkspaceTaskInputSchema>;

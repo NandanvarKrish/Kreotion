@@ -29,12 +29,14 @@ JSON and YAML metadata configuration files stored inside the local vault and use
 - Schema (`VaultConfigJson`): `{ vaultVersion: 1, activeWorkspaceId: string | null, createdAt: ISO, updatedAt: ISO }`.
 - Missing file is auto-generated; invalid JSON is backed up to `config.corrupted-<timestamp>.json` cleanly.
 
-## 3. Workspace Metadata (`workspace.json` & `.kreotion/metadata/<id>.json`)
-- Schema (`WorkspaceMetadataJson`): `{ id, name, description, slug, icon, createdAt, updatedAt }`.
+## 3. Workspace Metadata & Databases (`workspace.json`, `.kreotion/metadata/<id>.json`, `Databases/`)
+- Schema (`WorkspaceMetadataJson`): `{ id, name, description, slug, icon, createdAt, updatedAt, tagCatalog?: string[] }`.
 - Written redundantly to both `Workspaces/<Folder>/workspace.json` and `.kreotion/metadata/<workspaceId>.json` via `persistWorkspaceMetadataFiles`.
+- Recent history mirror: `.kreotion/metadata/recent-activity.json` stores `{ workspaceId, pageId, lastOpenedAt }` references hydrated into `recent_pages` on vault reconciliation.
+- Task stores: `Workspaces/<Folder>/Databases/tasks.json` (standalone tasks) and `Workspaces/<Folder>/Databases/markdown-task-meta.json` (due date / priority / description overlay for Markdown checklist tasks) act as durable disk sources hydrated into `workspace_tasks` and `markdown_task_meta`.
 
-## 4. Page Metadata (YAML Frontmatter in `.md` + `pages.frontmatter_json`)
-- Reserved Kreotion frontmatter properties + arbitrary user/Obsidian custom properties preserved across round-trips.
+## 4. Page Metadata (YAML Frontmatter in `.md` + `pages.frontmatter_json` + `page_tags`)
+- Reserved Kreotion frontmatter properties + `tags` array + arbitrary user/Obsidian custom properties preserved across round-trips (`[[Tags System]]`).
 
 ## Source Code References
 

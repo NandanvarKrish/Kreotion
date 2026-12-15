@@ -29,7 +29,7 @@ Exact runtimes, frameworks, and libraries verified in `package.json` files and s
 | **Rich-Text Editor** | Tiptap `^3.35.2` + ProseMirror (`@tiptap/pm`), `lowlight` `^3.3.0`, `katex` `^0.19.1` | 17 block schemas, BubbleMenu, Suggestions (`/` & `@`) |
 | **Client State & Data** | Zustand `^5.0.3`, TanStack Query `^5.67.1`, Zod `^3.24.2` | UI preferences, query caching/mutations, contract validation |
 | **Backend Runtime** | Node.js built-ins (`node:http`, `node:sqlite`, `node:fs/promises`, `node:crypto`) | Local HTTP server + `DatabaseSync` (`SQLite` + `FTS5`) |
-| **Lint & Test** | ESLint `^9.22.0` (`typescript-eslint` `strictTypeChecked`), Vitest `^3.0.8`, Testing Library | 10 test suites across shared, API, and web |
+| **Lint & Test** | ESLint `^9.22.0` (`typescript-eslint` `strictTypeChecked`), Vitest `^3.0.8`, Testing Library | 16 test suites (`70` tests) across shared, API, and web |
 
 ---
 

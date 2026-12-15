@@ -100,8 +100,10 @@ export function ImportMarkdownDialog({
   const [confirmOverwrite, setConfirmOverwrite] = React.useState(false);
 
   const [isReadingFiles, setIsReadingFiles] = React.useState(false);
+  const [isCreatingWs, setIsCreatingWs] = React.useState(false);
   const [isPreviewing, setIsPreviewing] = React.useState(false);
   const [isImporting, setIsImporting] = React.useState(false);
+  const previewSeqRef = React.useRef(0);
   const [progressPercent, setProgressPercent] = React.useState(0);
   const [progressText, setProgressText] = React.useState('');
   const [result, setResult] = React.useState<ImportExecuteResult | null>(null);
@@ -139,7 +141,8 @@ export function ImportMarkdownDialog({
   onPreviewImportRef.current = onPreviewImport;
 
   const runPreview = React.useCallback(
-    async (wsId: string, payload: StagedImportPayload) => {
+    (wsId: string, payload: StagedImportPayload) => {
+      const seq = ++previewSeqRef.current;
       if (payload.markdownFiles.length === 0) {
         setPreview(null);
         setErrorMsg('No Markdown (.md) files were found in your selection.');
@@ -147,27 +150,35 @@ export function ImportMarkdownDialog({
       }
       setIsPreviewing(true);
       setErrorMsg(null);
-      try {
-        const res = await onPreviewImportRef.current(wsId, {
-          markdownFiles: payload.markdownFiles,
-          attachmentPaths: payload.attachments.map((a) => a.relativePath),
-          hasObsidianConfig: payload.hasObsidianConfig,
-        });
-        setPreview(res);
-      } catch (err) {
-        setErrorMsg(
-          err instanceof Error ? err.message : 'Failed to preview Markdown import',
-        );
-      } finally {
-        setIsPreviewing(false);
-      }
+      void (async () => {
+        try {
+          const res = await onPreviewImportRef.current(wsId, {
+            markdownFiles: payload.markdownFiles,
+            attachmentPaths: payload.attachments.map((a) => a.relativePath),
+            hasObsidianConfig: payload.hasObsidianConfig,
+          });
+          if (previewSeqRef.current === seq) {
+            setPreview(res);
+          }
+        } catch (err) {
+          if (previewSeqRef.current === seq) {
+            setErrorMsg(
+              err instanceof Error ? err.message : 'Failed to preview Markdown import',
+            );
+          }
+        } finally {
+          if (previewSeqRef.current === seq) {
+            setIsPreviewing(false);
+          }
+        }
+      })();
     },
     [],
   );
 
   React.useEffect(() => {
     if (staged && !creatingNewWs && targetWorkspaceId && importOpen && !result) {
-      void runPreview(targetWorkspaceId, staged);
+      runPreview(targetWorkspaceId, staged);
     }
   }, [staged, targetWorkspaceId, creatingNewWs, importOpen, result, runPreview]);
 
@@ -195,8 +206,9 @@ export function ImportMarkdownDialog({
 
   const handleCreateDestinationWorkspace = async () => {
     const trimmed = newWorkspaceName.trim();
-    if (!trimmed) return;
+    if (!trimmed || isCreatingWs) return;
     setErrorMsg(null);
+    setIsCreatingWs(true);
     try {
       const created = await onCreateWorkspace({
         name: trimmed,
@@ -210,6 +222,8 @@ export function ImportMarkdownDialog({
       setErrorMsg(
         err instanceof Error ? err.message : 'Failed to create destination workspace',
       );
+    } finally {
+      setIsCreatingWs(false);
     }
   };
 
@@ -372,6 +386,7 @@ export function ImportMarkdownDialog({
                 <div className="flex items-center gap-2">
                   <Input
                     value={newWorkspaceName}
+                    maxLength={80}
                     onChange={(e) => {
                       setNewWorkspaceName(e.target.value);
                     }}
@@ -382,7 +397,7 @@ export function ImportMarkdownDialog({
                     type="button"
                     size="sm"
                     onClick={() => void handleCreateDestinationWorkspace()}
-                    disabled={!newWorkspaceName.trim()}
+                    disabled={!newWorkspaceName.trim() || isCreatingWs}
                   >
                     Create
                   </Button>
@@ -636,7 +651,7 @@ export function ImportMarkdownDialog({
                   </div>
                   <ul className="mt-1 max-h-24 space-y-0.5 overflow-y-auto pl-4 text-[11px] text-muted-foreground list-disc">
                     {result.warnings.map((w, idx) => (
-                      <li key={idx}>{w}</li>
+                      <li key={`${w}-${String(idx)}`}>{w}</li>
                     ))}
                   </ul>
                 </div>

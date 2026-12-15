@@ -29,16 +29,16 @@ KREOTION's web client is a single-page React 19 application bundled by Vite (`@v
 | :--- | :--- | :--- |
 | **Entry & Bootstrap** | `src/main.tsx`, `src/App.tsx`, `index.html` | Mounts React `StrictMode`, `QueryClientProvider`, `TooltipProvider`, and pre-paint theme class injection. |
 | **UI Primitives** | `src/components/ui/`, `src/components/common/` | Reusable Radix-backed UI controls (`Dialog`, `DropdownMenu`, `ContextMenu`, `Popover`, `Sheet`, `Tooltip`, etc.), `EmptyState`, `ErrorBoundary`, `KreotionLogo`. |
-| **Domain Features** | `src/features/{shell,workspace,navigation,editor,collaboration}/` | Vertical slices encapsulating `components/`, `hooks/`, `services/`, `extensions/`, `views/`, `utils/`, `context/`, and `__tests__/`. |
-| **Client State** | `src/stores/` | `useShellStore` and `useThemeStore` (Zustand + `persist`). |
+| **Domain Features** | `src/features/{shell,workspace,navigation,editor,commands,tasks,productivity,collaboration}/` | Vertical slices encapsulating `components/`, `hooks/`, `services/`, `extensions/`, `views/`, `utils/`, `context/`, and `__tests__/`. |
+| **Client State** | `src/stores/` | `useShellStore`, `useThemeStore`, `useProductivityStore`, and `useEditorActionsStore` (Zustand). |
 | **Transport & Utils** | `src/lib/api-client.ts`, `src/lib/utils.ts` | Unified JSON fetch wrapper (`ApiRequestError`) and formatting helpers (`cn`, `formatRelativeTime`, `getGreeting`). |
 
 ---
 
 ## Feature Module Isolation
 
-- Feature services (`workspace.service.ts`, `pages.service.ts`, `blocks.service.ts`, `media.service.ts`) encapsulate HTTP calls, keeping UI components decoupled from URL paths.
-- Heavy rich-text editor complexity lives strictly inside `features/editor/`, exposing `BlockEditor` cleanly to `PageViewShell`. See [[Block Based Editor]] and [[Component Architecture]].
+- Feature services (`workspace.service.ts`, `pages.service.ts`, `tags.service.ts`, `search.service.ts`, `recent.service.ts`, `tasks.service.ts`, `blocks.service.ts`, `media.service.ts`) encapsulate HTTP calls, keeping UI components decoupled from URL paths.
+- Heavy UI/feature complexity (`BlockEditor`, `TasksView`, `SettingsDialog`, `ImportMarkdownDialog`) is `React.lazy`-loaded and manual-chunked in `vite.config.ts`. See [[Block Based Editor]] and [[Component Architecture]].
 
 ## Source Code References
 

@@ -21,7 +21,7 @@ Overview of the live KREOTION UI shell, typography, interactions, and state feed
 
 ## Layout & Navigation Shell
 
-- **Desktop Collapsible Sidebar (`256px` / `w-64` -> `0px`):** Smooth CSS width transition (`transition-[width] duration-200`), toggled via button or `⌘\`. Houses `WorkspaceSwitcher`, primary nav (`Quick search ⌘K`, `Home`, `Inbox`, `Settings`), collapsible page sections (`Favorites`, `Workspace`, `Shared` filtered cleanly by `isFavorite` / `visibility`), inline `+` create triggers, context menus (`ContextMenu`), inline title rename, `TrashPopover`, `Import`, and `Workspace settings`.
+- **Desktop Collapsible Sidebar (`256px` / `w-64` -> `0px`):** Smooth CSS width transition (`transition-[width] duration-200`), toggled via button or `⌘\`. Houses `WorkspaceSwitcher`, primary nav (`Quick search ⌘⇧F`, `Command palette ⌘K`, `Home`, `Tasks`, `Focus timer`, `Inbox`, `Settings`), collapsible sections (`Recent`, `Tags` with multi-tag filter, `Favorites`, `Workspace`, `Shared` filtered cleanly by `isFavorite` / `visibility`), inline `+` create triggers, context menus (`ContextMenu`), inline title rename, `TrashPopover`, `Import`, and `Workspace settings`.
 - **Mobile Navigation Drawer (`Sheet`):** Triggered via top-left hamburger button on viewports `< md`.
 - **Sticky Backdrop-Blurred Top Bar (`48px` / `h-12`):** Interactive ancestor breadcrumb trail (`Workspace / Parent / Current`), favorite star toggle, `Search` pill, `Light/Dark` theme toggle, and page overflow menu (`Duplicate`, `Move to Trash`).
 - **Workspace Empty Onboarding:** When `activeWorkspace === null` and workspaces array is empty, renders `WorkspaceEmptyOnboarding` card prompting workspace icon, name, and optional description.

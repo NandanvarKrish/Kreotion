@@ -332,9 +332,9 @@ export function HomeDashboard({
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                void onToggleFavorite(livePage);
+                                void onToggleFavorite(livePage).catch(() => undefined);
                               }}
-                              className="rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-surface-active group-hover:opacity-100"
+                              className="rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-surface-active group-hover:opacity-100 group-focus-within:opacity-100"
                               aria-label={
                                 livePage.isFavorite
                                   ? 'Remove favorite'
@@ -355,9 +355,9 @@ export function HomeDashboard({
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                void onRemoveRecentPage(entry.pageId);
+                                void onRemoveRecentPage(entry.pageId).catch(() => undefined);
                               }}
-                              className="rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-surface-active hover:text-foreground group-hover:opacity-100"
+                              className="rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-surface-active hover:text-foreground group-hover:opacity-100 group-focus-within:opacity-100"
                               aria-label={`Remove ${entry.title} from recent`}
                             >
                               <X className="h-3.5 w-3.5" />
@@ -365,9 +365,18 @@ export function HomeDashboard({
                           )}
                         </div>
                       </div>
-                      <h3 className="mt-3 line-clamp-1 text-[13px] font-semibold text-foreground">
-                        {entry.title}
-                      </h3>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          navigate({ kind: 'page', pageId: entry.pageId });
+                        }}
+                        className="mt-3 block w-full text-left focus-visible:outline-none focus-visible:underline"
+                      >
+                        <h3 className="line-clamp-1 text-[13px] font-semibold text-foreground">
+                          {entry.title}
+                        </h3>
+                      </button>
                       <p className="mt-1 truncate text-xs text-muted-foreground">
                         {formatPageLocation(entry.filePath, entry.workspaceName)}
                       </p>

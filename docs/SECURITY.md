@@ -1,90 +1,48 @@
-# KREOTION — Security & Authorization Architecture
+# KREOTION — Security Architecture
 
-> **Status:** Backend Persistence Pending (No Auth / No BaaS Client)  
-> **Last Updated:** 2026-12-12
-
----
-
-## 1. Security Philosophy
-
-KREOTION enforces clean security and honesty boundaries while operating without an active login or database backend:
-1. **No Fake Persistence or Hardcoded Secrets:** Frontend service layers (`workspace.service.ts`, `pages.service.ts`, `blocks.service.ts`, `media.service.ts`) reject with `BackendNotConfiguredError` until a real replacement database/storage backend is connected. No mock data or simulated CRUD success is permitted.
-2. **No Client Secret Exposure:** No database credentials, service-role keys, or secret tokens exist in `apps/web` or environment files.
-3. **Database Authorization Model (For Replacement PostgreSQL Backend):** PostgreSQL Row Level Security (`ENABLE ROW LEVEL SECURITY`) remains the target data-layer enforcement pattern whenever a database is connected.
-4. **Client & Editor Hardening:** ProseMirror schema allowlisting, URL scheme filtering, and Media MIME/size validation.
+> **Status:** Active Local-First Security Model (Synchronized with Codebase)  
+> **Last Updated:** 2026-12-15
 
 ---
 
-## 2. Operating Mode (No Authentication & No External BaaS)
+## 1. Operating & Trust Model
 
-- Frontend authentication flows, auth listeners, API auth middleware, and all external BaaS SDK/client/storage/realtime/migration integrations have been completely removed.
-- KREOTION opens directly into its application shell and surfaces explicit backend-unconfigured states rather than faking database reads/writes.
-
----
-
-## 3. Authorization & RBAC Model
-
-### 3.1 Two-Tier Permission Hierarchy
-
-1. **Workspace Role (`workspace_members.role`):**
-   - `owner`: Full control including billing, workspace deletion, transferring ownership, managing admins.
-   - `admin`: Manage members/invites, workspace settings, templates, all workspace-visible pages/databases.
-   - `member`: Create/edit workspace-visible pages & databases, create private pages, invite guests (if allowed).
-   - `guest`: Access **only** pages/databases explicitly shared via `page_permissions`; cannot view general workspace pages or member roster beyond shared context.
-
-2. **Page & Database Access (`pages.visibility` + `page_permissions`):**
-   - `visibility = 'workspace'`: Accessible to `owner`, `admin`, `member` (default `edit`, unless restricted by `page_permissions`).
-   - `visibility = 'private'`: Accessible **only** to `created_by` and explicit `page_permissions` grants.
-   - `visibility = 'shared'`: Accessible to `created_by`, workspace `owner`/`admin`, and explicit `page_permissions` grants.
-   - **Permission Inheritance:** Permissions cascade down `pages.ancestor_ids`. A grant on a parent page grants at least that access level to descendant sub-pages unless overridden by a narrower explicit entry on a child page.
-   - **Access Levels:** `full` > `edit` > `comment` > `view` > `none`.
-
-> **Database & Block Inheritance:** `blocks`, `databases`, `database_properties`, `database_views`, `database_rows`, `database_cell_values`, `comment_threads`, `comments`, and `ai_embeddings` derive their read/write authorization from their associated `page_id` (and `workspace_id`).
+KREOTION runs as a **single-user, local-first application**:
+- All external BaaS/cloud authentication flows, session checks, JWT middleware, and multi-tenant services were removed on `2026-12-12`.
+- `apps/api` binds by default to the loopback address **`127.0.0.1:4000`** (`HOST=127.0.0.1`), paired with the Vite/static frontend on **`127.0.0.1:3000`** and strict `CORS_ORIGIN` headers.
+- Because there is no user login layer, security boundaries focus on **loopback isolation, path-traversal prevention, SQL injection defense, safe URL/XSS/formula sanitization, and media serving containment**.
+- *Deployment warning:* Do not expose `apps/api` directly to an untrusted public network without placing authentication in front of it, as workspace reads/writes and vault directory endpoints (`POST /api/vault/open`, `POST /api/workspaces/:id/export`) assume local single-user ownership.
 
 ---
 
-## 4. PostgreSQL Row Level Security (RLS) Strategy
+## 2. Implemented Security Controls (Verified in Code)
 
-### Helper Functions (`SECURITY DEFINER`, `STABLE`, search_path pinned)
+### 2.1 Filesystem Path Containment & Safe Naming
+- **`safeResolveInside(rootDir, ...segments)` (`apps/api/src/vault/vault-fs.ts`):** Canonicalizes paths and throws `'Invalid path: target escapes base directory'` on any `..` or outside target. Enforced on page reads/writes/moves, attachment uploads/reads (`readAttachmentByRelativePath` is strictly scoped inside `Workspaces/<ws>/Attachments/`), Markdown imports (`normalizeImportRelativePath`), and workspace exports.
+- **`sanitizeFsName` (`vault-fs.ts`):** Strips ASCII control characters (`< 32`), forbidden filename characters (`<>:"/\|?*`), and leading dots.
+- **Static Server Path Guard (`scripts/start.mjs`):** Validates resolved static file paths strictly against the built `apps/web/dist` directory using path boundaries to prevent sibling-prefix directory traversal.
 
-To avoid infinite RLS recursion and keep query plans index-friendly in PostgreSQL, deterministic SQL helper functions belong in a dedicated `private` schema (not exposed directly to API clients):
+### 2.2 SQL Injection & Concurrency Safety
+- **Parameterized Queries Only:** All `node:sqlite` queries in `vault-sqlite.ts` and `vault-service.ts` use prepared `?` parameter bindings. `LIKE` pattern queries escape wildcard metacharacters (`ESCAPE '\'`), and FTS5 queries sanitize search tokens before `MATCH ?`.
+- **Serialized Vault Dispatch (`VaultManager.withLock`):** Serializes HTTP dispatch on `apps/api` so concurrent vault switches, reconciliations, and file writes cannot race, alongside SQLite `PRAGMA busy_timeout = 5000` and `atomicWriteFile` temp+rename writes.
+- **Zod Input Validation:** Route IDs (`assertUuid`) and request JSON payloads are validated via `@kreotion/shared` Zod schemas before reaching storage logic; 500 internal errors omit stack traces in HTTP error envelopes.
 
-1. `private.is_workspace_member(p_workspace_id uuid) -> boolean`
-2. `private.workspace_role(p_workspace_id uuid) -> text`
-3. `private.can_access_page(p_page_id uuid, p_required_level text) -> boolean`
-   - Evaluates:
-     - Active membership in `page.workspace_id`.
-     - If `page.visibility = 'private'`, verifies `created_by = auth.uid()` or an explicit `page_permissions` match on `p_page_id` or `ANY(page.ancestor_ids)`.
-     - If `page.visibility = 'workspace'`, verifies non-guest membership (or explicit grant for `guest`) and checks `is_locked` (locked pages deny `edit` unless unlocked by `full`/admin).
+### 2.3 Rich-Text, Link, Math & Media Containment
+- **Safe URL Filtering:**
+  - `isSafeLinkUrl` & `normalizeExternalLinkUrl` (`packages/shared/src/schemas/editor.schema.ts`) allow `http:`, `https:`, and `mailto:` while blocking `javascript:`, `data:`, and `vbscript:` URIs.
+  - `BookmarkBlockView` and `EmbedBlockView` enforce non-same-origin `http(s)` validation to avoid recursive same-origin framing.
+  - Note: Client editor links support internal `kreotion://` & relative `.md` page navigation safely via React click handlers without evaluating scripts.
+- **KaTeX Safety (`EquationBlockView`):** Caps KaTeX rendering via `maxSize: 50` against large macro expansion DoS.
+- **Attachment Upload & Serving Hardening (`apps/api/src/server.ts`, `http/response.ts`):**
+  - Enforces per-kind MIME allowlists (`ALLOWED_MEDIA_MIME_TYPES[mediaKind]`) and byte caps (`MAX_MEDIA_BYTES[mediaKind]` up to `55 MB` payload max).
+  - Streams binaries with `X-Content-Type-Options: nosniff`.
+  - Serves potentially active document formats (`image/svg+xml`, `text/html`, `application/xhtml+xml`, XML) with `Content-Disposition: attachment` and `Content-Security-Policy: sandbox; default-src 'none'`.
 
-### Policy Standards
-- `ALTER TABLE ... ENABLE ROW LEVEL SECURITY;` and `FORCE ROW LEVEL SECURITY;` where appropriate.
-- Separate explicit policies for `SELECT`, `INSERT`, `UPDATE`, `DELETE`.
-- `INSERT` policies validate both `WITH CHECK` ownership (`created_by = auth.uid()`) and target `workspace_id` membership so a malicious client cannot insert records into another tenant's workspace.
-- `service_role` key is **strictly restricted** to `apps/api` internal workers (e.g., `ai_jobs` background embedding) and privileged transactional operations (invite acceptance after token hash verification) after explicit authorization checks.
+### 2.4 Zero Embedded Secrets
+- No API keys, credentials, or auth secrets are stored in frontend/backend source code or committed config files.
 
 ---
 
-## 5. Application Security Controls
+## 3. Unused RBAC Artifacts & Future Multi-User Boundary
 
-### 5.1 Rich-Text & XSS Prevention
-- Tiptap/ProseMirror enforces a strict declarative schema (`Schema`). Raw arbitrary HTML nodes or `<script>` tags are never permitted in ProseMirror.
-- All `link` and `bookmark` URLs are validated to allow only `http:`, `https:`, and `mailto:` schemes (blocking `javascript:` and `data:` URIs).
-- Exported HTML/Markdown and bookmark previews are sanitized before rendering.
-
-### 5.2 Formula Engine Sandboxing (Phase 08)
-- Formulas are **never** evaluated using `eval()`, `new Function()`, or dynamic JS execution.
-- `packages/shared` implements a self-contained recursive-descent lexer/parser and typed AST interpreter supporting only whitelisted built-in functions (`concat`, `add`, `if`, `dateBetween`, `prop`, etc.) with max AST depth and execution step limits.
-
-### 5.3 File Upload & Storage Security
-- Bucket `workspace-assets` is **private** (no public bucket listing).
-- Storage RLS checks path prefix `workspaces/{workspace_id}/...` against `private.is_workspace_member(workspace_id)`.
-- Allowed MIME types and max file size (`25 MB` default on free tier, configurable) are validated before issuing signed upload URLs.
-- SVG uploads are served with `Content-Disposition: attachment` or sanitized to prevent stored SVG XSS.
-
-### 5.4 Secrets, Headers & Rate Limiting
-- Environment variables validated at startup with Zod; missing required secrets fail fast.
-- CORS restricted to configured frontend origins (`VITE_APP_URL`).
-- Security headers on Vercel & Node.js API: `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Strict-Transport-Security`.
-- Sliding-window rate limiting on auth/invite endpoints, search, exports, and Gemini AI endpoints.
-- All security-sensitive mutations write immutable entries to `audit_logs`.
+- Helper functions in `packages/shared/src/rbac/workspace-permissions.ts` remain unused in active single-user local execution. Should multi-user collaboration be reintroduced in future Phase 10+ work, authenticated sessions and server-side ACL enforcement must be re-added before exposing multi-tenant APIs.

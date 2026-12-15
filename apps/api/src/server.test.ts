@@ -149,4 +149,54 @@ describe('KREOTION Local Vault HTTP API', () => {
 
     manager.close();
   });
+
+  it('rejects attachment reads outside Attachments/, disallows unsafe MIME uploads, and handles malformed URLs safely', async () => {
+    const vaultDir = await makeTempDir();
+    const env: ApiEnv = {
+      NODE_ENV: 'test',
+      PORT: 4000,
+      CORS_ORIGIN: 'http://localhost:3000',
+      KREOTION_VAULT_PATH: vaultDir,
+    };
+    const manager = new VaultManager(vaultDir, null);
+    const handler = createApiHandler(env, manager);
+
+    const createWs = await invokeHandler(handler, {
+      method: 'POST',
+      url: '/api/workspaces',
+      body: { name: 'Security Test Space', description: 'Checks', icon: 'S' },
+    });
+    const wsId = (createWs.body as { data: { id: string } }).data.id;
+
+    // Reading workspace.json via attachment endpoint must fail
+    const leakAttempt = await invokeHandler(handler, {
+      method: 'GET',
+      url: `/api/workspaces/${wsId}/attachments/content?path=workspace.json`,
+    });
+    expect([400, 404]).toContain(leakAttempt.statusCode);
+
+    // Malformed URL encoding returns 400 rather than hanging/500
+    const badTask = await invokeHandler(handler, {
+      method: 'DELETE',
+      url: `/api/workspaces/${wsId}/tasks/%E0%A4%A`,
+    });
+    expect(badTask.statusCode).toBe(400);
+
+    // Disallowed MIME upload on attachment endpoint returns 400
+    const createPage = await invokeHandler(handler, {
+      method: 'POST',
+      url: `/api/workspaces/${wsId}/pages`,
+      body: { title: 'Attach Test', visibility: 'workspace' },
+    });
+    const pageId = (createPage.body as { data: { id: string } }).data.id;
+    const badUpload = await invokeHandler(handler, {
+      method: 'POST',
+      url: `/api/workspaces/${wsId}/attachments?pageId=${pageId}&blockId=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1&mediaKind=image&fileName=evil.html`,
+      headers: { 'content-type': 'text/html' },
+      body: '<script>alert(1)</script>',
+    });
+    expect(badUpload.statusCode).toBe(400);
+
+    manager.close();
+  });
 });

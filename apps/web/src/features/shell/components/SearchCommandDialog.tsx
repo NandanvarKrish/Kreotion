@@ -175,6 +175,7 @@ export function SearchCommandDialog({
     if (searchOpen) {
       setQuery('');
       setDebouncedQuery('');
+      setScope('all');
       setSelectedIndex(0);
       setRebuildNote(null);
     }
@@ -217,9 +218,11 @@ export function SearchCommandDialog({
     (hit: SearchResultPage) => {
       if (hit.workspaceId !== activeWorkspace.id) {
         openPageInWorkspace(hit.workspaceId, hit.pageId);
-        void persistActiveWorkspace(hit.workspaceId).then(() => {
-          void queryClient.invalidateQueries({ queryKey: ['vault'] });
-        });
+        void persistActiveWorkspace(hit.workspaceId)
+          .then(() => {
+            void queryClient.invalidateQueries({ queryKey: ['vault'] });
+          })
+          .catch(() => undefined);
       } else {
         navigate({ kind: 'page', pageId: hit.pageId });
       }
@@ -381,7 +384,7 @@ export function SearchCommandDialog({
 
   React.useEffect(() => {
     setSelectedIndex(0);
-  }, [items.length]);
+  }, [debouncedQuery, items.length, scope]);
 
   const handleRebuildIndex = async () => {
     setIsRebuilding(true);

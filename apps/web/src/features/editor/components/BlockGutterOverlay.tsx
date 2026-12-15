@@ -45,9 +45,20 @@ export function BlockGutterOverlay({
   containerRef,
 }: BlockGutterOverlayProps) {
   const [hoveredBlock, setHoveredBlock] = React.useState<BlockInfo | null>(null);
+  const [menuOpen, setMenuOpen] = React.useState(false);
   const [draggedIndex, setDraggedIndex] = React.useState<number | null>(null);
   const [dropIndicatorTop, setDropIndicatorTop] = React.useState<number | null>(null);
   const [dropTargetIndex, setDropTargetIndex] = React.useState<number | null>(null);
+  const hoveredBlockRef = React.useRef<BlockInfo | null>(null);
+  hoveredBlockRef.current = hoveredBlock;
+  const dragCleanupRef = React.useRef<(() => void) | null>(null);
+
+  React.useEffect(() => {
+    return () => {
+      dragCleanupRef.current?.();
+      dragCleanupRef.current = null;
+    };
+  }, []);
 
   const resolveTopBlocks = React.useCallback((): BlockInfo[] => {
     const container = containerRef.current;
@@ -77,18 +88,25 @@ export function BlockGutterOverlay({
     if (!container || !editor.isEditable) return;
 
     const handleMouseMove = (e: MouseEvent) => {
-      if (draggedIndex !== null) return;
+      if (draggedIndex !== null || menuOpen) return;
       const containerRect = container.getBoundingClientRect();
       const relY = e.clientY - containerRect.top;
       const blocks = resolveTopBlocks();
       const match = blocks.find(
         (b) => relY >= b.top - 4 && relY <= b.top + b.height + 4,
       );
+      const prev = hoveredBlockRef.current;
+      if (
+        (prev?.blockId ?? null) === (match?.blockId ?? null) &&
+        (prev?.pos ?? null) === (match?.pos ?? null)
+      ) {
+        return;
+      }
       setHoveredBlock(match ?? null);
     };
 
     const handleMouseLeave = () => {
-      if (draggedIndex === null) {
+      if (draggedIndex === null && !menuOpen) {
         setHoveredBlock(null);
       }
     };
@@ -99,7 +117,7 @@ export function BlockGutterOverlay({
       container.removeEventListener('mousemove', handleMouseMove);
       container.removeEventListener('mouseleave', handleMouseLeave);
     };
-  }, [containerRef, draggedIndex, editor.isEditable, resolveTopBlocks]);
+  }, [containerRef, draggedIndex, editor.isEditable, menuOpen, resolveTopBlocks]);
 
   if (!editor.isEditable) return null;
 
@@ -136,8 +154,26 @@ export function BlockGutterOverlay({
     setHoveredBlock(null);
   };
 
+  const NON_TEXT_CONVERTIBLE_TYPES = new Set([
+    'mediaBlock',
+    'equationBlock',
+    'table',
+    'horizontalRule',
+    'bookmarkBlock',
+    'embedBlock',
+    'tocBlock',
+    'breadcrumbBlock',
+  ]);
+
   const convertBlock = (block: BlockInfo, target: string) => {
-    editor.chain().focus().setTextSelection(block.pos + 1).run();
+    const node = editor.state.doc.nodeAt(block.pos);
+    if (!node || NON_TEXT_CONVERTIBLE_TYPES.has(node.type.name)) {
+      return;
+    }
+    const targetPos = Math.min(block.pos + 1, editor.state.doc.content.size);
+    const resolved = editor.state.doc.resolve(targetPos);
+    const sel = TextSelection.near(resolved);
+    editor.view.dispatch(editor.state.tr.setSelection(sel));
     const chain = editor.chain().focus();
     switch (target) {
       case 'paragraph':
@@ -201,12 +237,14 @@ export function BlockGutterOverlay({
             <Plus className="h-3.5 w-3.5" />
           </button>
 
-          <DropdownMenu>
+          <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
                 draggable
                 onDragStart={(e) => {
+                  setMenuOpen(false);
+                  dragCleanupRef.current?.();
                   setDraggedIndex(hoveredBlock.index);
                   e.dataTransfer.effectAllowed = 'move';
                   e.dataTransfer.setData('text/plain', hoveredBlock.blockId);
@@ -233,11 +271,15 @@ export function BlockGutterOverlay({
                   const onDropEnd = () => {
                     container.removeEventListener('dragover', onDragOverDoc);
                     window.removeEventListener('dragend', onDropEnd);
+                    dragCleanupRef.current = null;
                   };
                   container.addEventListener('dragover', onDragOverDoc);
                   window.addEventListener('dragend', onDropEnd);
+                  dragCleanupRef.current = onDropEnd;
                 }}
                 onDragEnd={() => {
+                  dragCleanupRef.current?.();
+                  dragCleanupRef.current = null;
                   if (draggedIndex !== null && dropTargetIndex !== null) {
                     moveTopLevelBlock(editor, draggedIndex, dropTargetIndex);
                   }
@@ -357,9 +399,29 @@ export function BlockGutterOverlay({
 
               <DropdownMenuItem
                 onSelect={() => {
-                  editor.chain().focus().setTextSelection(hoveredBlock.pos + 1).sinkListItem('listItem').run();
+                  const targetNode = editor.state.doc.nodeAt(hoveredBlock.pos);
+                  const isTaskList = targetNode?.type.name === 'taskList';
+                  const listType = isTaskList ? 'taskItem' : 'listItem';
+                  const innerPos = Math.min(
+                    hoveredBlock.pos + 2,
+                    editor.state.doc.content.size,
+                  );
+                  editor
+                    .chain()
+                    .focus()
+                    .setTextSelection(innerPos)
+                    .sinkListItem(listType)
+                    .run();
                 }}
-                disabled={!editor.can().sinkListItem('listItem')}
+                disabled={
+                  !(
+                    editor.can().sinkListItem('listItem') ||
+                    editor.can().sinkListItem('taskItem') ||
+                    ['bulletList', 'orderedList', 'taskList'].includes(
+                      editor.state.doc.nodeAt(hoveredBlock.pos)?.type.name ?? '',
+                    )
+                  )
+                }
               >
                 <IndentIncrease className="h-3.5 w-3.5 text-muted-foreground" />
                 Indent
@@ -367,9 +429,29 @@ export function BlockGutterOverlay({
 
               <DropdownMenuItem
                 onSelect={() => {
-                  editor.chain().focus().setTextSelection(hoveredBlock.pos + 1).liftListItem('listItem').run();
+                  const targetNode = editor.state.doc.nodeAt(hoveredBlock.pos);
+                  const isTaskList = targetNode?.type.name === 'taskList';
+                  const listType = isTaskList ? 'taskItem' : 'listItem';
+                  const innerPos = Math.min(
+                    hoveredBlock.pos + 2,
+                    editor.state.doc.content.size,
+                  );
+                  editor
+                    .chain()
+                    .focus()
+                    .setTextSelection(innerPos)
+                    .liftListItem(listType)
+                    .run();
                 }}
-                disabled={!editor.can().liftListItem('listItem')}
+                disabled={
+                  !(
+                    editor.can().liftListItem('listItem') ||
+                    editor.can().liftListItem('taskItem') ||
+                    ['bulletList', 'orderedList', 'taskList'].includes(
+                      editor.state.doc.nodeAt(hoveredBlock.pos)?.type.name ?? '',
+                    )
+                  )
+                }
               >
                 <IndentDecrease className="h-3.5 w-3.5 text-muted-foreground" />
                 Outdent

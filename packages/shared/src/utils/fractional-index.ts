@@ -10,6 +10,7 @@ const MID_INDEX = Math.floor(BASE / 2);
 
 function charIndex(ch: string | undefined): number {
   if (!ch) return 0;
+  if (ch === '-') return -1;
   const idx = DIGITS.indexOf(ch);
   return idx === -1 ? 0 : idx;
 }
@@ -47,6 +48,14 @@ export function generateOrderKeyBetween(
     } else if (next === null) {
       result += DIGITS[MID_INDEX] ?? 'V';
       return result;
+    } else if (hi <= 0) {
+      // b[i] is at or below '0' (e.g. '0' or '-') — step below it with '-' (ASCII 45 < '0')
+      if (hi === -1) {
+        result += '-';
+      } else {
+        result += `-${DIGITS[MID_INDEX] ?? 'V'}`;
+        return result;
+      }
     } else {
       result += DIGITS[0] ?? '0';
     }

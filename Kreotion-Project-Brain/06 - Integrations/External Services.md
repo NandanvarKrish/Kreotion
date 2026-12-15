@@ -21,10 +21,10 @@ related:
 
 ## Verified Runtime Connections
 
-1. **Removed Cloud BaaS / Auth:** All Supabase (`@supabase/supabase-js`) client connections, auth listeners, storage adapters, realtime channels, and SQL migrations were completely removed from active source (`docs/CHANGELOG.md`). Note stale build files remain inside `apps/api/dist/` only (`[[Technical Debt]]`).
-2. **Active Local Service Boundary:** `apps/web` calls ONLY `apps/api` (`http://127.0.0.1:4000` via Vite dev proxy or `VITE_API_URL`).
+1. **Removed Cloud BaaS / Auth:** All Supabase (`@supabase/supabase-js`) client connections, auth listeners, storage adapters, realtime channels, and SQL migrations were removed from active source (`docs/CHANGELOG.md`).
+2. **Active Local Service Boundary:** `apps/web` calls ONLY `apps/api` (`http://127.0.0.1:4000` via Vite dev/prod server on `127.0.0.1:3000` or `VITE_API_URL`).
 3. **Browser External CDN Assets (`apps/web/index.html`):** Loads `Inter` & `JetBrains Mono` CSS from `https://fonts.googleapis.com` / `https://fonts.gstatic.com`.
-4. **User-Entered External Embeds/Bookmarks:** `BookmarkBlockView` and `EmbedBlockView` render links/iframes for `http://`/`https://` URLs entered explicitly by the user inside document blocks (`isSafeLinkUrl` check).
+4. **User-Entered External Embeds/Bookmarks:** `BookmarkBlockView` and `EmbedBlockView` render links/iframes only for non-same-origin `http://`/`https://` URLs entered explicitly by the user (`isSafeLinkUrl` + origin check).
 
 ---
 

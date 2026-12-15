@@ -25,6 +25,22 @@ describe('@kreotion/shared fractional indexing', () => {
 
     const beforeFirst = generateOrderKeyBetween(null, keys[0] ?? null);
     expect(beforeFirst < (keys[0] ?? '')).toBe(true);
+
+    // Repeated prepends and '0'-floor edge bounds preserve strict ordering
+    let head = 'V';
+    for (let i = 0; i < 25; i += 1) {
+      const nextHead = generateOrderKeyBetween(null, head);
+      expect(nextHead < head).toBe(true);
+      head = nextHead;
+    }
+
+    const beforeZero = generateOrderKeyBetween(null, '0');
+    expect(beforeZero < '0').toBe(true);
+    const beforeStep = generateOrderKeyBetween(null, beforeZero);
+    expect(beforeStep < beforeZero).toBe(true);
+
+    const betweenAlphaZero = generateOrderKeyBetween('a', 'a0');
+    expect('a' < betweenAlphaZero && betweenAlphaZero < 'a0').toBe(true);
   });
 });
 

@@ -41,8 +41,13 @@ export async function atomicWriteFile(
     parentDir,
     `.tmp-${path.basename(targetPath)}-${randomUUID()}`,
   );
-  await fs.writeFile(tempPath, content);
-  await fs.rename(tempPath, targetPath);
+  try {
+    await fs.writeFile(tempPath, content);
+    await fs.rename(tempPath, targetPath);
+  } catch (err) {
+    await fs.rm(tempPath, { force: true }).catch(() => undefined);
+    throw err;
+  }
 }
 
 export function sanitizeFsName(name: string, fallback = 'untitled'): string {

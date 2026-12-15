@@ -1,8 +1,10 @@
 # KREOTION — AI Architecture (Kreotion AI)
 
-> **Status:** Phase 00 Baseline  
-> **AI Stack:** Google Gemini API (`@google/genai`) + PostgreSQL `pgvector`  
-> **Last Updated:** 2026-12-05
+> **Status:** Planned Architecture Specification — **NOT IMPLEMENTED in code**  
+> **Target Future Stack:** Google Gemini API (`@google/genai`) + Local/Vector Embeddings  
+> **Last Updated:** 2026-12-15
+
+> **Important Implementation Note:** No AI SDK (`@google/genai`), embedding worker, RAG endpoints, or LLM UI components exist in the current repository. Keyword full-text search today is implemented locally via SQLite `FTS5` (`pages_fts`). This document preserves the design blueprint for future Phase 13 implementation.
 
 ---
 

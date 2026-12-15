@@ -46,6 +46,26 @@ interface SidebarPageTreeProps {
   parentId?: string | null;
   depth?: number;
   emptyLabel?: string;
+  childrenByParent?: Map<string | null, PageNode[]>;
+}
+
+function buildChildrenByParentMap(
+  pages: PageNode[],
+): Map<string | null, PageNode[]> {
+  const map = new Map<string | null, PageNode[]>();
+  for (const page of pages) {
+    const key = page.parentId ?? null;
+    const list = map.get(key);
+    if (list) {
+      list.push(page);
+    } else {
+      map.set(key, [page]);
+    }
+  }
+  for (const list of map.values()) {
+    list.sort((a, b) => compareOrderKeys(a.orderKey, b.orderKey));
+  }
+  return map;
 }
 
 export function SidebarPageTree({
@@ -54,13 +74,15 @@ export function SidebarPageTree({
   parentId = null,
   depth = 0,
   emptyLabel,
+  childrenByParent,
 }: SidebarPageTreeProps) {
+  const computedChildrenMap = React.useMemo(
+    () => childrenByParent ?? buildChildrenByParentMap(pages),
+    [childrenByParent, pages],
+  );
   const siblings = React.useMemo(
-    () =>
-      pages
-        .filter((p) => p.parentId === parentId)
-        .sort((a, b) => compareOrderKeys(a.orderKey, b.orderKey)),
-    [pages, parentId],
+    () => computedChildrenMap.get(parentId) ?? [],
+    [computedChildrenMap, parentId],
   );
 
   if (siblings.length === 0 && depth === 0 && emptyLabel) {
@@ -75,7 +97,7 @@ export function SidebarPageTree({
         <SidebarPageTreeNode
           key={page.id}
           page={page}
-          allPages={pages}
+          childrenByParent={computedChildrenMap}
           actions={actions}
           depth={depth}
         />
@@ -86,14 +108,14 @@ export function SidebarPageTree({
 
 interface SidebarPageTreeNodeProps {
   page: PageNode;
-  allPages: PageNode[];
+  childrenByParent: Map<string | null, PageNode[]>;
   actions: PageTreeActions;
   depth: number;
 }
 
-function SidebarPageTreeNode({
+const SidebarPageTreeNode = React.memo(function SidebarPageTreeNode({
   page,
-  allPages,
+  childrenByParent,
   actions,
   depth,
 }: SidebarPageTreeNodeProps) {
@@ -104,19 +126,29 @@ function SidebarPageTreeNode({
 
   const [isRenaming, setIsRenaming] = React.useState(false);
   const [draftTitle, setDraftTitle] = React.useState(page.title);
+  const isRenamingRef = React.useRef(false);
+  isRenamingRef.current = isRenaming;
 
-  const children = React.useMemo(
-    () => allPages.filter((p) => p.parentId === page.id),
-    [allPages, page.id],
-  );
+  const children = childrenByParent.get(page.id) ?? [];
   const hasChildren = children.length > 0;
   const isExpanded = Boolean(expandedPageIds[page.id]);
   const isActive = activeRoute.kind === 'page' && activeRoute.pageId === page.id;
 
+  const startRenaming = React.useCallback(() => {
+    isRenamingRef.current = true;
+    window.requestAnimationFrame(() => {
+      setIsRenaming(true);
+    });
+  }, []);
+
   const commitRename = () => {
     setIsRenaming(false);
-    if (draftTitle.trim() && draftTitle.trim() !== page.title) {
-      void actions.onRenamePage(page.id, draftTitle);
+    isRenamingRef.current = false;
+    const trimmed = draftTitle.trim();
+    if (trimmed && trimmed !== page.title) {
+      void actions.onRenamePage(page.id, trimmed).catch(() => {
+        setDraftTitle(page.title);
+      });
     } else {
       setDraftTitle(page.title);
     }
@@ -215,19 +247,25 @@ function SidebarPageTreeNode({
                     <MoreHorizontal className="h-3.5 w-3.5" />
                   </button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="w-48">
+                <DropdownMenuContent
+                  align="start"
+                  className="w-48"
+                  onCloseAutoFocus={(e) => {
+                    if (isRenamingRef.current) {
+                      e.preventDefault();
+                    }
+                  }}
+                >
                   <DropdownMenuItem
                     onSelect={() => {
-                      void actions.onToggleFavorite(page);
+                      void actions.onToggleFavorite(page).catch(() => undefined);
                     }}
                   >
                     <Star className="h-3.5 w-3.5 text-muted-foreground" />
                     {page.isFavorite ? 'Remove favorite' : 'Add to favorites'}
                   </DropdownMenuItem>
                   <DropdownMenuItem
-                    onSelect={() => {
-                      setIsRenaming(true);
-                    }}
+                    onSelect={startRenaming}
                   >
                     <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
                     Rename
@@ -271,13 +309,21 @@ function SidebarPageTreeNode({
           </div>
         </ContextMenuTrigger>
 
-        <ContextMenuContent>
+        <ContextMenuContent
+          onCloseAutoFocus={(e) => {
+            if (isRenamingRef.current) {
+              e.preventDefault();
+            }
+          }}
+        >
           <ContextMenuItem
             onSelect={() => {
-              void actions.onCreatePage({
-                parentId: page.id,
-                visibility: page.visibility,
-              });
+              void actions
+                .onCreatePage({
+                  parentId: page.id,
+                  visibility: page.visibility,
+                })
+                .catch(() => undefined);
             }}
           >
             <Plus className="h-3.5 w-3.5 text-muted-foreground" />
@@ -285,16 +331,14 @@ function SidebarPageTreeNode({
           </ContextMenuItem>
           <ContextMenuItem
             onSelect={() => {
-              void actions.onToggleFavorite(page);
+              void actions.onToggleFavorite(page).catch(() => undefined);
             }}
           >
             <Star className="h-3.5 w-3.5 text-muted-foreground" />
             {page.isFavorite ? 'Remove favorite' : 'Add to favorites'}
           </ContextMenuItem>
           <ContextMenuItem
-            onSelect={() => {
-              setIsRenaming(true);
-            }}
+            onSelect={startRenaming}
           >
             <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
             Rename
@@ -322,7 +366,8 @@ function SidebarPageTreeNode({
 
       {hasChildren && isExpanded && (
         <SidebarPageTree
-          pages={allPages}
+          pages={children}
+          childrenByParent={childrenByParent}
           actions={actions}
           parentId={page.id}
           depth={depth + 1}
@@ -330,4 +375,4 @@ function SidebarPageTreeNode({
       )}
     </div>
   );
-}
+});

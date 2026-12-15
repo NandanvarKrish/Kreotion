@@ -10,20 +10,34 @@ import { CommandPaletteDialog } from '@/features/commands/CommandPaletteDialog';
 import { useWorkspacePages } from '@/features/navigation/hooks/useWorkspacePages';
 import { useWorkspaceTasks } from '@/features/productivity/hooks/useWorkspaceTasks';
 import { ProductivityTimerDialog } from '@/features/productivity/ProductivityTimerDialog';
-import { TasksView } from '@/features/productivity/TasksView';
+import { TimerCompletionBanner } from '@/features/productivity/TimerCompletionBanner';
 import { HomeDashboard } from '@/features/shell/components/HomeDashboard';
 import { InboxView } from '@/features/shell/components/InboxView';
 import { PageViewShell } from '@/features/shell/components/PageViewShell';
 import { SearchCommandDialog } from '@/features/shell/components/SearchCommandDialog';
-import { SettingsDialog } from '@/features/shell/components/SettingsDialog';
 import { Sidebar } from '@/features/shell/components/Sidebar';
 import { TopBar } from '@/features/shell/components/TopBar';
-import { ImportMarkdownDialog } from '@/features/workspace/components/ImportMarkdownDialog';
 import { WorkspaceEmptyOnboarding } from '@/features/workspace/components/WorkspaceEmptyOnboarding';
 import { useWorkspaces } from '@/features/workspace/hooks/useWorkspaces';
 import { useShellStore } from '@/stores/shell.store';
 import { useThemeStore } from '@/stores/theme.store';
 import { cn } from '@/lib/utils';
+
+const LazySettingsDialog = React.lazy(() =>
+  import('@/features/shell/components/SettingsDialog').then((m) => ({
+    default: m.SettingsDialog,
+  })),
+);
+const LazyImportMarkdownDialog = React.lazy(() =>
+  import('@/features/workspace/components/ImportMarkdownDialog').then((m) => ({
+    default: m.ImportMarkdownDialog,
+  })),
+);
+const LazyTasksView = React.lazy(() =>
+  import('@/features/productivity/TasksView').then((m) => ({
+    default: m.TasksView,
+  })),
+);
 
 export function AppShell() {
   const sidebarCollapsed = useShellStore((s) => s.sidebarCollapsed);
@@ -67,21 +81,47 @@ export function AppShell() {
       const lower = e.key.toLowerCase();
       if (lower === 'k' && !e.shiftKey && !e.altKey) {
         e.preventDefault();
-        const current = useShellStore.getState().commandPaletteOpen;
-        setCommandPaletteOpen(!current);
+        const shellState = useShellStore.getState();
+        const nextOpen = !shellState.commandPaletteOpen;
+        if (nextOpen) {
+          setSearchOpen(false);
+        }
+        setCommandPaletteOpen(nextOpen);
       } else if (lower === 'f' && e.shiftKey && !e.altKey) {
         e.preventDefault();
+        setCommandPaletteOpen(false);
         setSearchOpen(true);
       } else if (e.key === '\\') {
         e.preventDefault();
-        toggleSidebar();
+        if (typeof window !== 'undefined' && window.innerWidth < 768) {
+          setMobileSidebarOpen(!useShellStore.getState().mobileSidebarOpen);
+        } else {
+          toggleSidebar();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [setCommandPaletteOpen, setSearchOpen, toggleSidebar]);
+  }, [setCommandPaletteOpen, setMobileSidebarOpen, setSearchOpen, toggleSidebar]);
+
+  const pageTreeActions = React.useMemo(
+    () => ({
+      onCreatePage: pageQuery.createPage,
+      onRenamePage: pageQuery.renamePage,
+      onToggleFavorite: pageQuery.toggleFavorite,
+      onDuplicatePage: pageQuery.duplicatePage,
+      onMovePageToTrash: pageQuery.movePageToTrash,
+    }),
+    [
+      pageQuery.createPage,
+      pageQuery.duplicatePage,
+      pageQuery.movePageToTrash,
+      pageQuery.renamePage,
+      pageQuery.toggleFavorite,
+    ],
+  );
 
   if (workspaceQuery.isLoading) {
     return (
@@ -137,14 +177,6 @@ export function AppShell() {
     );
   }
 
-  const pageTreeActions = {
-    onCreatePage: pageQuery.createPage,
-    onRenamePage: pageQuery.renamePage,
-    onToggleFavorite: pageQuery.toggleFavorite,
-    onDuplicatePage: pageQuery.duplicatePage,
-    onMovePageToTrash: pageQuery.movePageToTrash,
-  };
-
   return (
     <div className="flex h-screen w-full overflow-hidden bg-background text-foreground">
       {/* Desktop Collapsible Sidebar */}
@@ -154,6 +186,7 @@ export function AppShell() {
           sidebarCollapsed ? 'w-0 border-r-0' : 'w-64 border-r',
         )}
         aria-hidden={sidebarCollapsed}
+        inert={sidebarCollapsed}
       >
         <div className="h-full w-64">
           <Sidebar
@@ -246,23 +279,32 @@ export function AppShell() {
               />
             )}
             {activeRoute.kind === 'tasks' && (
-              <TasksView
-                activeWorkspace={activeWorkspace}
-                activePages={pageQuery.activePages}
-                tasks={taskQuery.tasks}
-                todayTasks={taskQuery.todayTasks}
-                upcomingTasks={taskQuery.upcomingTasks}
-                completedTasks={taskQuery.completedTasks}
-                isLoading={taskQuery.isLoading}
-                error={taskQuery.error}
-                onRetry={() => {
-                  void taskQuery.refetch();
-                }}
-                onCreateTask={taskQuery.createTask}
-                onUpdateTask={taskQuery.updateTask}
-                onToggleTask={taskQuery.toggleTask}
-                onDeleteTask={taskQuery.deleteTask}
-              />
+              <React.Suspense
+                fallback={
+                  <div className="mx-auto max-w-4xl space-y-4 p-8">
+                    <Skeleton className="h-8 w-48" />
+                    <Skeleton className="h-64 w-full rounded-lg" />
+                  </div>
+                }
+              >
+                <LazyTasksView
+                  activeWorkspace={activeWorkspace}
+                  activePages={pageQuery.activePages}
+                  tasks={taskQuery.tasks}
+                  todayTasks={taskQuery.todayTasks}
+                  upcomingTasks={taskQuery.upcomingTasks}
+                  completedTasks={taskQuery.completedTasks}
+                  isLoading={taskQuery.isLoading}
+                  error={taskQuery.error}
+                  onRetry={() => {
+                    void taskQuery.refetch();
+                  }}
+                  onCreateTask={taskQuery.createTask}
+                  onUpdateTask={taskQuery.updateTask}
+                  onToggleTask={taskQuery.toggleTask}
+                  onDeleteTask={taskQuery.deleteTask}
+                />
+              </React.Suspense>
             )}
             {activeRoute.kind === 'inbox' && (
               <InboxView
@@ -312,27 +354,30 @@ export function AppShell() {
         onCreatePage={pageQuery.createPage}
       />
       <ProductivityTimerDialog />
-      <SettingsDialog
-        activeWorkspace={activeWorkspace}
-        vaultInfo={workspaceQuery.vaultInfo}
-        isUpdatingWorkspace={workspaceQuery.isUpdatingWorkspace}
-        isDeletingWorkspace={workspaceQuery.isDeletingWorkspace}
-        isSwitchingVault={workspaceQuery.isSwitchingVault}
-        isImportingObsidian={workspaceQuery.isImportingObsidian}
-        isExportingMarkdown={workspaceQuery.isExportingMarkdown}
-        onUpdateWorkspace={workspaceQuery.updateWorkspace}
-        onDeleteWorkspace={workspaceQuery.deleteWorkspace}
-        onSwitchVault={workspaceQuery.switchVault}
-        onImportObsidian={workspaceQuery.importObsidian}
-        onExportMarkdown={workspaceQuery.exportMarkdown}
-      />
-      <ImportMarkdownDialog
-        workspaces={workspaceQuery.workspaces}
-        activeWorkspace={activeWorkspace}
-        onCreateWorkspace={workspaceQuery.createWorkspace}
-        onPreviewImport={workspaceQuery.previewImport}
-        onExecuteImport={workspaceQuery.executeImport}
-      />
+      <TimerCompletionBanner floating />
+      <React.Suspense fallback={null}>
+        <LazySettingsDialog
+          activeWorkspace={activeWorkspace}
+          vaultInfo={workspaceQuery.vaultInfo}
+          isUpdatingWorkspace={workspaceQuery.isUpdatingWorkspace}
+          isDeletingWorkspace={workspaceQuery.isDeletingWorkspace}
+          isSwitchingVault={workspaceQuery.isSwitchingVault}
+          isImportingObsidian={workspaceQuery.isImportingObsidian}
+          isExportingMarkdown={workspaceQuery.isExportingMarkdown}
+          onUpdateWorkspace={workspaceQuery.updateWorkspace}
+          onDeleteWorkspace={workspaceQuery.deleteWorkspace}
+          onSwitchVault={workspaceQuery.switchVault}
+          onImportObsidian={workspaceQuery.importObsidian}
+          onExportMarkdown={workspaceQuery.exportMarkdown}
+        />
+        <LazyImportMarkdownDialog
+          workspaces={workspaceQuery.workspaces}
+          activeWorkspace={activeWorkspace}
+          onCreateWorkspace={workspaceQuery.createWorkspace}
+          onPreviewImport={workspaceQuery.previewImport}
+          onExecuteImport={workspaceQuery.executeImport}
+        />
+      </React.Suspense>
     </div>
   );
 }

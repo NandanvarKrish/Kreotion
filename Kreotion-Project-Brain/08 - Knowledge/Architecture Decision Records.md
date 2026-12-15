@@ -43,6 +43,18 @@ Recorded architectural decisions directly evidenced by `docs/CHANGELOG.md` and a
 - **Decision:** Run a two-pass importer: Pass 1 stages attachments into `Attachments/imported/`, constructs folder parent hierarchy, merges `#tags`, and applies duplicate policies (`skip`, `copy`, `replace`); Pass 2 resolves cross-page links to `kreotion://page/<uuid>`, saves blocks, populates `page_links`, and indexes `pages_fts`.
 - **Consequences:** Guarantees imported cross-links resolve cleanly regardless of note processing order and never overwrites duplicates without explicit user confirmation (`[[Markdown and Obsidian Import]]`).
 
+## ADR-005: Dual-Source Task Storage (`Databases/*.json` + Markdown `- [ ]` Meta)
+- **Status:** Accepted (`2026-12-15`, verified in `apps/api/src/vault/vault-service.ts` & `tasks.service.ts`)
+- **Context:** Users expect both dedicated workspace to-do items and interactive `- [ ]` checkboxes authored inline inside Markdown notes to appear in one Task Manager view without duplicating Markdown prose as the source of truth.
+- **Decision:** Keep Markdown note `- [ ]` / `- [x]` checkboxes authoritative inside `.md` files (synced on toggle), store standalone tasks in `Databases/tasks.json`, and persist optional Markdown task attributes (due date, priority, description) in `Databases/markdown-task-meta.json` indexed into SQLite `workspace_tasks` and `markdown_task_meta`.
+- **Consequences:** Zero risk of prose corruption or dual conflicting task copies (`[[Task Manager]]`).
+
+## ADR-006: Split Command Palette (`Cmd+K`) vs. Global Search (`Cmd+Shift+F`)
+- **Status:** Accepted (`2026-12-15`, verified in `AppShell.tsx` & `features/commands/`)
+- **Context:** Combining action execution and full-text file snippets inside one dialog creates conflicting keyboard ergonomics.
+- **Decision:** Bind `Cmd/Ctrl+K` to a declarative `command-registry.ts` (`CommandPaletteDialog`) covering workspace, navigation, context-gated editor actions, and timers, while moving full-content 7-column `FTS5` search (`SearchCommandDialog`) to `Cmd/Ctrl+Shift+F` and header Search triggers.
+- **Consequences:** Fast action dispatch and rich snippet previews coexist cleanly without shortcut collision (`[[Search and Command Palette]]`).
+
 ## Source Code References
 
 - `docs/CHANGELOG.md` — Recorded chronological transitions.

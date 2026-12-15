@@ -10,6 +10,7 @@ import {
   Search,
   Settings,
   SquarePen,
+  Timer,
   Upload,
 } from 'lucide-react';
 import type {
@@ -39,6 +40,10 @@ import { SidebarRecentSection } from '@/features/shell/components/SidebarRecentS
 import { SidebarTagsSection } from '@/features/shell/components/SidebarTagsSection';
 import { TrashPopover } from '@/features/shell/components/TrashPopover';
 import { WorkspaceSwitcher } from '@/features/shell/components/WorkspaceSwitcher';
+import {
+  formatTimerClock,
+  useProductivityStore,
+} from '@/stores/productivity.store';
 import { useShellStore } from '@/stores/shell.store';
 import { cn } from '@/lib/utils';
 
@@ -64,6 +69,29 @@ interface SidebarProps {
   onClearRecentPages?: () => Promise<unknown>;
   openTaskCount?: number;
   isMobileDrawer?: boolean;
+}
+
+function SidebarTimerBadge() {
+  const timerStatus = useProductivityStore((s) => s.status);
+  const timerMode = useProductivityStore((s) => s.mode);
+  const focusVariant = useProductivityStore((s) => s.focusVariant);
+  const remainingSeconds = useProductivityStore((s) => s.remainingSeconds);
+  const elapsedSeconds = useProductivityStore((s) => s.elapsedSeconds);
+
+  if (timerStatus !== 'running' && timerStatus !== 'paused') {
+    return null;
+  }
+
+  return (
+    <Badge
+      variant={timerStatus === 'running' ? 'accent' : 'secondary'}
+      className="px-1.5 font-mono text-[10px] tabular-nums"
+    >
+      {timerMode === 'focus' && focusVariant === 'stopwatch'
+        ? formatTimerClock(elapsedSeconds)
+        : formatTimerClock(remainingSeconds)}
+    </Badge>
+  );
 }
 
 export function Sidebar({
@@ -96,6 +124,7 @@ export function Sidebar({
   const openSettings = useShellStore((s) => s.openSettings);
   const setImportOpen = useShellStore((s) => s.setImportOpen);
   const toggleSidebar = useShellStore((s) => s.toggleSidebar);
+  const setTimerOpen = useProductivityStore((s) => s.setTimerOpen);
 
   const [favoritesOpen, setFavoritesOpen] = React.useState(true);
   const [workspaceOpen, setWorkspaceOpen] = React.useState(true);
@@ -116,7 +145,12 @@ export function Sidebar({
       className="flex h-full w-full flex-col bg-sidebar text-sidebar-foreground select-none"
     >
       {/* Top Workspace Header */}
-      <div className="flex items-center gap-1 px-2 pt-2.5 pb-1.5">
+      <div
+        className={cn(
+          'flex items-center gap-1 px-2 pt-2.5 pb-1.5',
+          isMobileDrawer && 'pr-10',
+        )}
+      >
         <div className="min-w-0 flex-1">
           <WorkspaceSwitcher
             workspaces={workspaces}
@@ -203,6 +237,14 @@ export function Sidebar({
               </Badge>
             ) : undefined
           }
+        />
+        <NavItem
+          icon={<Timer className="h-4 w-4" />}
+          label="Focus timer"
+          onClick={() => {
+            setTimerOpen(true);
+          }}
+          badge={<SidebarTimerBadge />}
         />
         <NavItem
           icon={<Inbox className="h-4 w-4" />}

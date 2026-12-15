@@ -30,14 +30,15 @@ Traceability of requirements from `docs/PRODUCT_REQUIREMENTS.md` against the act
 | | Sidebar drag-and-drop page reparenting (`dnd-kit`) | NOT IMPLEMENTED | `@dnd-kit/*` is in `package.json` but unused in `apps/web/src`. |
 | | Breadcrumbs & Trash restore/permanent purge | VERIFIED | `TopBar`, `TrashPopover`. |
 | | Backlinks UI panel on pages | NOT IMPLEMENTED | SQLite `page_links` table exists and populates on import, but no Backlinks UI exists. |
-| **3.3 Block Editor** | Text, headings, lists, checklists, toggle, quote, callout, code, divider, image/media, bookmark, embed, table, equation, TOC, breadcrumb | VERIFIED | All 17 block schemas & editor extensions/views implemented in `BlockEditor`. |
-| | Slash commands (`/`), BubbleMenu, `@` mentions, hover gutter | VERIFIED | `SlashCommandMenu`, `EditorBubbleMenu`, `MentionList`, `BlockGutterOverlay`. |
+| **3.3 Block Editor** | Text, headings, lists, checklists, toggle, quote, callout, code, divider, image/media, bookmark, embed, table, equation, TOC, breadcrumb | VERIFIED | All 17 block schemas & editor extensions/views implemented in lazy-loaded `BlockEditor` (`HyperlinkDialog`, `LinkActionPopover`, code highlight, KaTeX). |
+| | Slash commands (`/`), BubbleMenu, `@` mentions, hover gutter | VERIFIED | `SlashCommandMenu` (24 items), `EditorBubbleMenu`, `MentionList`, `BlockGutterOverlay`. |
 | | Multi-column side-by-side blocks & page appearance (cover, font, lock) | NOT IMPLEMENTED | `PageNode` & `PageViewShell` have no cover image, font selector, or read-only lock toggle. |
-| **3.4 Databases & Views** | Table, Board, List, Calendar, Gallery, Timeline views & properties | NOT IMPLEMENTED | Only empty `Databases/` dir created per workspace. |
+| **3.4 Databases & Views** | Table, Board, List, Calendar, Gallery, Timeline views & properties | NOT IMPLEMENTED | No customizable dynamic database/property/formula engine exists (workspace `Databases/` currently stores built-in `Task Manager` JSON files). |
 | **3.5 Collaboration** | Inbox UI filter/view | UI ONLY | `InboxView` renders; `useNotifications` is a hardcoded empty stub. |
 | | Comments, presence, snapshots | NOT IMPLEMENTED | Zero comment or snapshot code exists. |
-| **3.6 Search** | `Cmd+K` global search with snippets | VERIFIED | `SearchCommandDialog` + SQLite `FTS5` `/api/workspaces/:id/search`. |
-| **3.7 Templates & I/O** | Markdown & Obsidian import / export | VERIFIED | `ImportMarkdownDialog`, `VaultSettingsPanel`, `vault-import.ts`. |
+| **3.6 Search & Commands** | `Cmd+Shift+F` full-content global search + `Cmd+K` Command Palette | VERIFIED | `SearchCommandDialog` + 7-col SQLite `FTS5` (`/api/search`), plus `CommandPaletteDialog` (`command-registry.ts`). |
+| **3.7 Templates, Organization & Focus** | Tags system, Personal/Markdown Tasks, Focus & Pomodoro timers | VERIFIED | `PageTagsEditor`/`SidebarTagsSection`, `TasksView` (`Databases/*.json` + `- [ ]` sync), `ProductivityTimerDialog`. |
+| | Markdown & Obsidian import / export | VERIFIED | `ImportMarkdownDialog`, `VaultSettingsPanel`, `vault-import.ts`. |
 | | Template gallery & CSV/JSON database import | NOT IMPLEMENTED | Only empty `Templates/` dir created per workspace. |
 | **3.8 Kreotion AI** | Inline AI, RAG chat, AI autofill, embeddings | NOT IMPLEMENTED | Documented in `docs/AI_ARCHITECTURE.md` only. |
 

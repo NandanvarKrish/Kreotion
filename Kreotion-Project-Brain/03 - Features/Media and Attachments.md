@@ -26,9 +26,9 @@ Uploads, validates, stores, serves, and deletes local binary attachments (images
 - **UI:** `MediaBlockView` (`apps/web/src/features/editor/views/MediaBlockView.tsx`) via `MediaBlockExtension.ts`.
 - **Service:** `media.service.ts` (`inferMediaKind`, `validateMediaFile`, `uploadPageMedia`, `createMediaSignedUrl`, `deletePageMedia`).
 - **API Endpoints:**
-  - `POST /api/workspaces/:id/attachments?pageId=...&blockId=...&fileName=...&mediaKind=...` (raw binary body up to `55 MB`, returns `PageMedia`)
-  - `GET /api/workspaces/:id/attachments/content?path=...` (streams binary with MIME type & `X-Content-Type-Options: nosniff`)
-  - `DELETE /api/attachments/:id`
+  - `POST /api/workspaces/:id/attachments?pageId=...&blockId=...&fileName=...&mediaKind=...` (raw binary body up to per-kind `MAX_MEDIA_BYTES[mediaKind]` within global `55 MB` cap and strict `ALLOWED_MEDIA_MIME_TYPES[mediaKind]` allowlist validation, returns `PageMedia`)
+  - `GET /api/workspaces/:id/attachments/content?path=...` (strictly scoped to `Workspaces/<ws>/Attachments/`, streams binary with MIME type, `X-Content-Type-Options: nosniff`, and adds `Content-Disposition: attachment` + `Content-Security-Policy: sandbox; default-src 'none'` for SVG/HTML/XML)
+  - `DELETE /api/attachments/:id` (also cleaned up automatically on `deletePage` and `reconcileWorkspacePages` disk sync)
 - **Storage (`KreotionVaultService`):** Writes files to `Workspaces/<ws>/Attachments/<pageId>/<uniqueName>` (or `Attachments/imported/...` during imports) and records metadata in SQLite `attachments` table.
 - **Validation Contracts:** `ALLOWED_MEDIA_MIME_TYPES`, `MAX_MEDIA_BYTES` (`image`: 10 MB, `video`: 50 MB, `audio`: 25 MB, `file`: 25 MB) in `editor.schema.ts`.
 

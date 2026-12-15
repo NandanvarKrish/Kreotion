@@ -34,10 +34,10 @@ Creates, lists, switches, renames, configures, and deletes local workspaces back
 
 ## How It Works
 
-1. **Create:** Allocates unique disk folder name (`allocateUniqueEntryName`), writes `workspace.json` + `.kreotion/metadata/<id>.json`, inserts SQLite row, updates `.kreotion/config.json` `activeWorkspaceId`, and updates React Query + `useShellStore`.
+1. **Create:** Allocates unique disk folder name (`allocateUniqueEntryName`), writes `workspace.json` + `.kreotion/metadata/<id>.json` (which also persists `tagCatalog`), creates subdirectories (`Pages/`, `Databases/`, `Attachments/`, `Templates/`), inserts SQLite row, updates `.kreotion/config.json` `activeWorkspaceId`, and updates React Query + `useShellStore`.
 2. **Rename:** Checks sanitized folder name changes and atomically renames `Workspaces/<old>` -> `Workspaces/<new>` while updating JSON metadata and SQLite row.
-3. **Switch:** Updates `useShellStore.activeWorkspaceId` (resets `activeRoute` to `{ kind: 'home' }`) and asynchronously persists active workspace to `.kreotion/config.json`.
-4. **Delete:** Requires typing the exact workspace name in `WorkspaceSettingsPanel`. Cascade-deletes SQLite `workspaces` -> `pages` -> `blocks` -> `attachments` -> `pages_fts`, removes metadata JSON and workspace folder recursively, and resets `activeWorkspaceId` if active.
+3. **Switch:** Updates `useShellStore.activeWorkspaceId` (resets `activeRoute` to `{ kind: 'home' }`) and asynchronously persists active workspace to `.kreotion/config.json`. Switchable from `WorkspaceSwitcher` or `Cmd/Ctrl+K` [[Search and Command Palette|CommandPaletteDialog]].
+4. **Delete:** Requires typing the exact workspace name in `WorkspaceSettingsPanel`. Cascade-deletes SQLite `workspaces` -> `pages` -> `blocks` -> `attachments` -> `page_tags` -> `recent_pages` -> `workspace_tasks` -> `markdown_task_meta` -> `pages_fts`, removes metadata JSON and workspace folder recursively, and resets `activeWorkspaceId` if active.
 
 ## Limitations
 

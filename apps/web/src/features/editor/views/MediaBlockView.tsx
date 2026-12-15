@@ -37,8 +37,20 @@ export function MediaBlockView({
   const { workspaceId, pageId } = useEditorRuntime();
   const editable = editor.isEditable;
 
-  const mediaKind = (node.attrs['mediaKind'] as MediaKind | undefined) ?? 'image';
-  const blockId = String(node.attrs['blockId'] ?? crypto.randomUUID());
+  const rawMediaKind: unknown = node.attrs['mediaKind'];
+  const mediaKind: MediaKind =
+    rawMediaKind === 'image' ||
+    rawMediaKind === 'video' ||
+    rawMediaKind === 'audio' ||
+    rawMediaKind === 'file'
+      ? rawMediaKind
+      : 'image';
+  const fallbackBlockIdRef = React.useRef<string>(crypto.randomUUID());
+  const rawBlockId: unknown = node.attrs['blockId'];
+  const blockId =
+    typeof rawBlockId === 'string' && rawBlockId
+      ? rawBlockId
+      : fallbackBlockIdRef.current;
   const mediaId = node.attrs['mediaId'] as string | null;
   const storagePath = node.attrs['storagePath'] as string | null;
   const fileName = node.attrs['fileName'] as string | null;

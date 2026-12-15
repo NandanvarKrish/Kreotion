@@ -5,6 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
+  ALLOWED_MEDIA_MIME_TYPES,
+  MAX_MEDIA_BYTES,
   MediaKindSchema,
   OpenVaultInputSchema,
   type MediaKind,
@@ -157,8 +159,6 @@ export function createApiHandler(
     const requestId = randomUUID();
     const method = req.method ?? 'GET';
     const rawUrl = req.url ?? '/';
-    const url = new URL(rawUrl, 'http://localhost');
-    const pathname = url.pathname;
 
     if (method === 'OPTIONS') {
       applyCorsHeaders(res, env.CORS_ORIGIN);
@@ -168,6 +168,14 @@ export function createApiHandler(
     }
 
     try {
+      let url: URL;
+      try {
+        url = new URL(rawUrl, 'http://localhost');
+      } catch {
+        throw new ApiHttpError(400, 'VALIDATION_ERROR', 'Malformed request URL');
+      }
+      const pathname = url.pathname;
+
       const dispatch = async (): Promise<void> => {
         if (method === 'GET' && pathname === '/health') {
         const vault = await vaultManager.getService();
@@ -380,8 +388,10 @@ export function createApiHandler(
         const query = url.searchParams.get('q') ?? '';
         const rawWsId = url.searchParams.get('workspaceId');
         const workspaceId = rawWsId ? assertUuid(rawWsId, 'workspace ID') : undefined;
-        const rawLimit = Number(url.searchParams.get('limit') ?? '30');
-        const limit = Number.isFinite(rawLimit) ? rawLimit : 30;
+        const rawLimitParam = url.searchParams.get('limit');
+        const parsedLimit =
+          rawLimitParam && rawLimitParam.trim() !== '' ? Number(rawLimitParam) : 30;
+        const limit = Number.isFinite(parsedLimit) ? parsedLimit : 30;
         sendSuccess(
           res,
           env.CORS_ORIGIN,
@@ -420,8 +430,10 @@ export function createApiHandler(
         const workspaceId = assertUuid(wsRecentMatch[1], 'workspace ID');
         const vault = await vaultManager.getService();
         if (method === 'GET') {
-          const rawLimit = Number(url.searchParams.get('limit') ?? '25');
-          const limit = Number.isFinite(rawLimit) ? rawLimit : 25;
+          const rawLimitParam = url.searchParams.get('limit');
+          const parsedLimit =
+            rawLimitParam && rawLimitParam.trim() !== '' ? Number(rawLimitParam) : 25;
+          const limit = Number.isFinite(parsedLimit) ? parsedLimit : 25;
           sendSuccess(res, env.CORS_ORIGIN, 200, await vault.listRecentPages(workspaceId, limit));
           return;
         }
@@ -473,7 +485,12 @@ export function createApiHandler(
       );
       if (wsTaskItemMatch) {
         const workspaceId = assertUuid(wsTaskItemMatch[1], 'workspace ID');
-        const taskId = decodeURIComponent(wsTaskItemMatch[2] ?? '');
+        let taskId: string;
+        try {
+          taskId = decodeURIComponent(wsTaskItemMatch[2] ?? '');
+        } catch {
+          throw new ApiHttpError(400, 'VALIDATION_ERROR', 'Invalid task ID encoding');
+        }
         const vault = await vaultManager.getService();
         if (method === 'PATCH') {
           const body = await readJsonBody(req);
@@ -568,14 +585,26 @@ export function createApiHandler(
         const workspaceId = assertUuid(wsAttachUploadMatch[1], 'workspace ID');
         const pageId = assertUuid(url.searchParams.get('pageId') ?? '', 'page ID');
         const blockId = assertUuid(url.searchParams.get('blockId') ?? '', 'block ID');
-        const fileName = url.searchParams.get('fileName')?.trim() || 'attachment';
+        const fileName = (url.searchParams.get('fileName')?.trim() || 'attachment').slice(
+          0,
+          180,
+        );
         const rawMediaKind = url.searchParams.get('mediaKind') ?? 'file';
         const mediaKind: MediaKind = MediaKindSchema.parse(rawMediaKind);
         const mimeType =
-          req.headers['content-type']?.split(';')[0]?.trim() ||
+          req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() ||
           'application/octet-stream';
 
-        const bytes = await readBinaryBody(req);
+        const allowedMimes = ALLOWED_MEDIA_MIME_TYPES[mediaKind];
+        if (!allowedMimes.includes(mimeType)) {
+          throw new ApiHttpError(
+            400,
+            'VALIDATION_ERROR',
+            `Unsupported file type (${mimeType}) for ${mediaKind}`,
+          );
+        }
+
+        const bytes = await readBinaryBody(req, MAX_MEDIA_BYTES[mediaKind]);
         if (bytes.byteLength === 0) {
           throw new ApiHttpError(400, 'VALIDATION_ERROR', 'Uploaded file cannot be empty');
         }
@@ -620,12 +649,8 @@ export function createApiHandler(
       throw new ApiHttpError(404, 'NOT_FOUND', `Route ${method} ${pathname} not found`);
       };
 
-      const shouldSerialize = method !== 'GET' || pathname === '/api/vault';
-      if (shouldSerialize) {
-        await vaultManager.withLock(dispatch);
-      } else {
-        await dispatch();
-      }
+      // Serialize all vault access through withLock so mutating GETs and switchVault cannot race
+      await vaultManager.withLock(dispatch);
     } catch (err) {
       sendError(res, env.CORS_ORIGIN, requestId, mapVaultError(err));
     }
@@ -644,9 +669,10 @@ if (isEntrypoint) {
     void handler(req, res);
   });
 
-  server.listen(env.PORT, () => {
+  const host = env.HOST ?? '127.0.0.1';
+  server.listen(env.PORT, host, () => {
     console.log(
-      `[kreotion-api] listening on http://localhost:${String(env.PORT)} (vault: ${env.KREOTION_VAULT_PATH})`,
+      `[kreotion-api] listening on http://${host}:${String(env.PORT)} (vault: ${env.KREOTION_VAULT_PATH})`,
     );
   });
 
@@ -656,6 +682,7 @@ if (isEntrypoint) {
       vaultManager.close();
       process.exit(0);
     });
+    server.closeIdleConnections();
   };
 
   process.on('SIGINT', () => {

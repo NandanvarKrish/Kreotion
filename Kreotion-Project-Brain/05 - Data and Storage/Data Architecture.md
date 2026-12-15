@@ -21,9 +21,9 @@ related:
 
 KREOTION persists user data locally using a synchronized **File + SQLite Hybrid Architecture**:
 
-1. **Human-Readable Document Source (`.md` + YAML Frontmatter):** Pages live as `.md` files under `Workspaces/<Folder>/Pages/`.
-2. **Structured Metadata JSON:** Global `.kreotion/config.json`, backup `.kreotion/metadata/<wsId>.json`, per-workspace `workspace.json`, and user-level `~/.kreotion/app-settings.json`.
-3. **Indexed Relational & Full-Text Store (`.kreotion/index.db` via `node:sqlite`):** `workspaces`, `pages`, `blocks`, `attachments`, `page_links`, and `pages_fts` (`FTS5`).
+1. **Human-Readable Document Source (`.md` + YAML Frontmatter):** Pages live as `.md` files under `Workspaces/<Folder>/Pages/`. YAML frontmatter stores both system attributes and user tags (`tags`), while body checklists (`- [ ]` / `- [x]`) integrate with the task manager.
+2. **Structured Metadata & Databases JSON:** Global `.kreotion/config.json`, `.kreotion/metadata/{<wsId>.json, recent-activity.json}`, per-workspace `workspace.json` + `Databases/{tasks.json, markdown-task-meta.json}`, and user-level `~/.kreotion/app-settings.json`.
+3. **Indexed Relational & Full-Text Store (`.kreotion/index.db` via `node:sqlite`):** `workspaces`, `pages`, `blocks`, `attachments`, `page_links`, `page_tags`, `recent_pages`, `workspace_tasks`, `markdown_task_meta`, and `pages_fts` (`FTS5`).
 4. **Local Binary Storage:** Uploaded & imported media saved inside `Workspaces/<Folder>/Attachments/`.
 
 ---

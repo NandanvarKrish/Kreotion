@@ -55,6 +55,9 @@ Complete Obsidian Knowledge Graph directory connecting every note in `Kreotion-P
 - [[Media and Attachments]]
 - [[Markdown and Obsidian Import]]
 - [[Workspace Markdown Export]]
+- [[Tags System]]
+- [[Task Manager]]
+- [[Focus and Pomodoro Timer]]
 - [[Search and Command Palette]]
 - [[Trash and Recovery]]
 - [[Favorites and Recent Pages]]
@@ -73,6 +76,8 @@ Complete Obsidian Knowledge Graph directory connecting every note in `Kreotion-P
 - [[Error Handling]]
 - [[Performance Considerations]]
 - [[Documentation Connectivity Audit]]
+- [[Codebase Health Audit]]
+- [[Documentation Synchronization Audit]]
 
 ## 05 - Data and Storage
 - [[Data Architecture]]

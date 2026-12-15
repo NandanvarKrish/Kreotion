@@ -89,6 +89,9 @@ export async function buildImportPayloadFromFiles(
   const markdownFiles: ImportMarkdownFileInput[] = [];
   const attachments: ImportAttachmentFileInput[] = [];
   let hasObsidianConfig = false;
+  let totalBytes = 0;
+  const MAX_SINGLE_FILE_BYTES = 25 * 1024 * 1024;
+  const MAX_TOTAL_IMPORT_BYTES = 120 * 1024 * 1024;
 
   for (let i = 0; i < fileList.length; i += 1) {
     const file = fileList[i];
@@ -106,6 +109,18 @@ export async function buildImportPayloadFromFiles(
       file.name.startsWith('._')
     ) {
       continue;
+    }
+
+    if (file.size > MAX_SINGLE_FILE_BYTES) {
+      throw new Error(
+        `File "${relPath}" exceeds the 25 MB per-file import limit.`,
+      );
+    }
+    totalBytes += file.size;
+    if (totalBytes > MAX_TOTAL_IMPORT_BYTES) {
+      throw new Error(
+        'Selected import payload exceeds the 120 MB batch safety limit.',
+      );
     }
 
     if (/\.(md|markdown)$/i.test(file.name)) {

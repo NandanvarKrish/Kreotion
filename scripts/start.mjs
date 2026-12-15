@@ -21,10 +21,13 @@ const MIME_TYPES = {
 };
 
 const webDistDir = path.resolve(process.cwd(), 'apps/web/dist');
+const port = Number(process.env.PORT || 3000);
+const host = process.env.HOST || '127.0.0.1';
 const env = {
   ...loadEnv(),
-  PORT: Number(process.env.PORT || 3000),
-  CORS_ORIGIN: process.env.CORS_ORIGIN || '*',
+  HOST: host,
+  PORT: port,
+  CORS_ORIGIN: process.env.CORS_ORIGIN || `http://${host}:${String(port)}`,
 };
 
 const vaultManager = new VaultManager(env.KREOTION_VAULT_PATH);
@@ -32,7 +35,14 @@ const apiHandler = createApiHandler(env, vaultManager);
 
 const server = createServer(async (req, res) => {
   const rawUrl = req.url ?? '/';
-  const pathname = new URL(rawUrl, 'http://localhost').pathname;
+  let pathname = '/';
+  try {
+    pathname = new URL(rawUrl, 'http://localhost').pathname;
+  } catch {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Malformed URL');
+    return;
+  }
 
   if (pathname === '/health' || pathname.startsWith('/api/')) {
     await apiHandler(req, res);
@@ -42,7 +52,9 @@ const server = createServer(async (req, res) => {
   try {
     const requestedPath = pathname === '/' ? '/index.html' : pathname;
     const candidate = path.resolve(webDistDir, `.${requestedPath}`);
-    const targetPath = candidate.startsWith(webDistDir) ? candidate : path.join(webDistDir, 'index.html');
+    const isInsideDist =
+      candidate === webDistDir || candidate.startsWith(`${webDistDir}${path.sep}`);
+    const targetPath = isInsideDist ? candidate : path.join(webDistDir, 'index.html');
 
     let filePath = targetPath;
     try {
@@ -66,8 +78,8 @@ const server = createServer(async (req, res) => {
   }
 });
 
-server.listen(env.PORT, '0.0.0.0', () => {
-  console.log(`[kreotion] serving app and local vault API on http://0.0.0.0:${String(env.PORT)}`);
+server.listen(env.PORT, host, () => {
+  console.log(`[kreotion] serving app and local vault API on http://${host}:${String(env.PORT)}`);
 });
 
 const shutdown = (signal) => {
@@ -76,6 +88,7 @@ const shutdown = (signal) => {
     vaultManager.close();
     process.exit(0);
   });
+  server.closeIdleConnections();
 };
 
 process.on('SIGINT', () => shutdown('SIGINT'));

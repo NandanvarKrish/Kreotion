@@ -24,13 +24,13 @@ Notion-inspired Tiptap 3 / ProseMirror rich-text block editor supporting 17 bloc
 
 ## Feature Traceability Map
 
-- **UI Entry Point:** `PageViewShell` -> `BlockEditor` (`BlockEditorCanvas`) (`features/editor/components/BlockEditor.tsx`).
-- **Context & State:** `EditorRuntimeContext` (`context/EditorContext.tsx`), `usePageBlocks` (`hooks/usePageBlocks.ts`).
+- **UI Entry Point:** `PageViewShell` -> `React.lazy(() => import(...))` `BlockEditor` (`BlockEditorCanvas`) (`features/editor/components/BlockEditor.tsx`), split cleanly into Vite manual chunks (`vendor-tiptap`, `vendor-prosemirror`, `vendor-highlight`, `vendor-katex`).
+- **Context & State:** `EditorRuntimeContext` (`context/EditorContext.tsx`), `useEditorActionsStore` (registers `ActiveEditorActions` for [[Search and Command Palette|CommandPaletteDialog]]), `usePageBlocks` (`hooks/usePageBlocks.ts`).
 - **Extensions (`features/editor/extensions/`):**
   `BlockIdentityExtension`, `CalloutBlockExtension`, `ToggleBlockExtension`, `MediaBlockExtension`, `BookmarkBlockExtension`, `EmbedBlockExtension`, `EquationBlockExtension`, `TocBlockExtension`, `BreadcrumbBlockExtension`, `SlashCommandExtension`, `MentionExtension`, plus Tiptap `StarterKit`, `Underline`, `Link`, `TextStyle`, `Color`, `Highlight`, `TextAlign`, `TaskList`, `TaskItem`, `Table`/`Row`/`Header`/`Cell`, `CodeBlockLowlight`, `Placeholder`.
 - **NodeViews (`features/editor/views/`):**
-  `CodeBlockView` (Lowlight + language dropdown + Copy), `CalloutBlockView`, `ToggleBlockView`, `MediaBlockView`, `BookmarkBlockView`, `EmbedBlockView`, `EquationBlockView` (KaTeX), `TocBlockView`, `BreadcrumbBlockView`.
-- **Toolbars & Gutter:** `EditorBubbleMenu`, `TableControlsBar`, `BlockGutterOverlay` (`+`, `⋮⋮` HTML5 drag-reorder / Move up & down / Duplicate / Indent & Outdent / Convert / Copy anchor / Delete).
+  `CodeBlockView` (Lowlight + language dropdown + Copy), `CalloutBlockView`, `ToggleBlockView`, `MediaBlockView`, `BookmarkBlockView` & `EmbedBlockView` (non-same-origin `http(s)` URL validation), `EquationBlockView` (KaTeX with `maxSize: 50` macro/size guard), `TocBlockView`, `BreadcrumbBlockView`.
+- **Toolbars, Hyperlinks & Gutter:** `EditorBubbleMenu`, `HyperlinkDialog` (`⌘⇧K` / `Ctrl+Shift+K`) & `LinkActionPopover` (`utils/hyperlink.ts`), `TableControlsBar`, `BlockGutterOverlay` (`+`, `⋮⋮` HTML5 drag-reorder / Move up & down / Duplicate / Indent & Outdent for both `listItem` and `taskItem` / Convert / Copy anchor / Delete).
 - **Shared Contracts:** `BlockTypeSchema`, `BlockRecordSchema` (`editor.schema.ts`), `blocksToProseMirrorDoc`, `computeBlockDiff` (`block-diff.ts`).
 
 ---
@@ -38,9 +38,9 @@ Notion-inspired Tiptap 3 / ProseMirror rich-text block editor supporting 17 bloc
 ## How It Works
 
 1. `BlockIdentityExtension` assigns stable UUID `blockId` and lexicographical `orderKey` attributes to top-level blocks on ProseMirror transactions (`appendTransaction`) while deduplicating accidental duplicate IDs (e.g., paste/split).
-2. `BlockGutterOverlay` tracks hovered top-level DOM nodes (`editor.view.nodeDOM`), providing drag reordering via `moveTopLevelBlock()` (`utils/block-reorder.ts`) and menu actions.
-3. On editor changes, `onUpdate` serializes `editor.getJSON()` to `scheduleSave()` in `usePageBlocks`.
-4. `Link.configure` explicitly allows `kreotion://` and relative `.md` targets alongside `http(s)/mailto`, allowing clickable cross-page navigation.
+2. `BlockGutterOverlay` tracks hovered top-level DOM nodes (`editor.view.nodeDOM`), preserves `hoveredBlock` while its dropdown menu is open, and provides drag reordering via `moveTopLevelBlock()` (`utils/block-reorder.ts`), list/task indent & outdent, and block menu actions.
+3. On editor changes, `onUpdate` serializes `editor.getJSON()` to `scheduleSave()` in `usePageBlocks`; read-only vs editable transitions call `editor.setEditable(editable)` instead of recreating the Tiptap instance.
+4. `Link.configure` allows `kreotion://` and relative `.md` targets alongside `http(s)/mailto`. `EditorContent.onClick` intercepts internal links while skipping `[contenteditable="false"]`, `[download]`, and `/api/...` attachment links.
 
 ## Limitations
 

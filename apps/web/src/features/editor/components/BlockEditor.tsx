@@ -3,6 +3,7 @@ import {
   EditorContent,
   ReactNodeViewRenderer,
   useEditor,
+  type Editor,
 } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Underline from '@tiptap/extension-underline';
@@ -100,6 +101,19 @@ export function BlockEditor(props: BlockEditorProps) {
 
   const blockSync = usePageBlocks(pageId);
 
+  const runtimeContextValue = React.useMemo(
+    () => ({
+      workspaceId,
+      pageId,
+      editable,
+      members,
+      pages,
+      ancestors,
+      onNavigatePage,
+    }),
+    [ancestors, editable, members, onNavigatePage, pageId, pages, workspaceId],
+  );
+
   if (blockSync.isLoading) {
     return (
       <div className="space-y-3 py-4" aria-label="Loading document blocks">
@@ -136,17 +150,7 @@ export function BlockEditor(props: BlockEditorProps) {
   }
 
   return (
-    <EditorRuntimeContext.Provider
-      value={{
-        workspaceId,
-        pageId,
-        editable,
-        members,
-        pages,
-        ancestors,
-        onNavigatePage,
-      }}
-    >
+    <EditorRuntimeContext.Provider value={runtimeContextValue}>
       <BlockEditorCanvas
         key={pageId}
         pageId={pageId}
@@ -316,8 +320,14 @@ function BlockEditorCanvas({
         blockSync.scheduleSave(ed.getJSON() as ProseMirrorJSONDoc);
       },
     },
-    [editable],
+    [],
   );
+
+  React.useEffect(() => {
+    if (editor.isEditable !== editable) {
+      editor.setEditable(editable);
+    }
+  }, [editable, editor]);
 
   const [hyperlinkOpen, setHyperlinkOpen] = React.useState(false);
   const [hyperlinkTarget, setHyperlinkTarget] =
@@ -421,32 +431,7 @@ function BlockEditorCanvas({
         <div className="flex items-center gap-1">
           {editable && (
             <>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                disabled={!editor.can().undo()}
-                onClick={() => {
-                  editor.chain().focus().undo().run();
-                }}
-                aria-label="Undo"
-                title="Undo (⌘Z)"
-              >
-                <Undo2 className="h-3.5 w-3.5" />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                disabled={!editor.can().redo()}
-                onClick={() => {
-                  editor.chain().focus().redo().run();
-                }}
-                aria-label="Redo"
-                title="Redo (⌘⇧Z)"
-              >
-                <Redo2 className="h-3.5 w-3.5" />
-              </Button>
+              <EditorUndoRedoButtons editor={editor} />
               <div className="mx-1 h-4 w-px bg-border-subtle" />
               <Button
                 type="button"
@@ -492,7 +477,10 @@ function BlockEditorCanvas({
             </span>
           )}
           {blockSync.saveStatus === 'error' && (
-            <div className="inline-flex items-center gap-1.5 text-destructive">
+            <div
+              className="inline-flex items-center gap-1.5 text-destructive"
+              title={blockSync.saveError ?? undefined}
+            >
               <CloudOff className="h-3.5 w-3.5" />
               <span>Save failed</span>
               <Button
@@ -579,28 +567,6 @@ function BlockEditorCanvas({
         </div>
       )}
 
-      {/* Realtime Remote Update Notice */}
-      {blockSync.remoteUpdateAvailable &&
-        blockSync.saveStatus !== 'conflict' && (
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-accent/25 bg-accent/5 px-3 py-2 text-xs">
-            <span className="text-foreground">
-              Newer updates are available from another session.
-            </span>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="h-6 px-2 text-[11px]"
-              onClick={() => {
-                void blockSync.reloadFromServer();
-              }}
-            >
-              <RefreshCw className="h-3 w-3" />
-              Refresh
-            </Button>
-          </div>
-        )}
-
       {/* Main Editor Stage */}
       <div ref={containerRef} className="relative">
         <TableControlsBar editor={editor} />
@@ -643,6 +609,16 @@ function BlockEditorCanvas({
             const anchor = (event.target as HTMLElement | null)?.closest('a');
             const href = anchor?.getAttribute('href');
             if (!anchor || !href) {
+              setActiveLinkPopover(null);
+              return;
+            }
+
+            // Allow native download & external links inside non-editable NodeViews and relative attachment URLs
+            if (
+              anchor.closest('[contenteditable="false"]') ||
+              anchor.hasAttribute('download') ||
+              href.startsWith('/api/')
+            ) {
               setActiveLinkPopover(null);
               return;
             }
@@ -703,5 +679,55 @@ function BlockEditorCanvas({
         />
       </div>
     </div>
+  );
+}
+
+function EditorUndoRedoButtons({ editor }: { editor: Editor }) {
+  const [, bump] = React.useReducer((c: number) => c + 1, 0);
+
+  React.useEffect(() => {
+    const refresh = () => {
+      bump();
+    };
+    editor.on('selectionUpdate', refresh);
+    editor.on('update', refresh);
+    return () => {
+      editor.off('selectionUpdate', refresh);
+      editor.off('update', refresh);
+    };
+  }, [editor]);
+
+  const canUndo = editor.can().undo();
+  const canRedo = editor.can().redo();
+
+  return (
+    <>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-xs"
+        disabled={!canUndo}
+        onClick={() => {
+          editor.chain().focus().undo().run();
+        }}
+        aria-label="Undo"
+        title="Undo (⌘Z)"
+      >
+        <Undo2 className="h-3.5 w-3.5" />
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-xs"
+        disabled={!canRedo}
+        onClick={() => {
+          editor.chain().focus().redo().run();
+        }}
+        aria-label="Redo"
+        title="Redo (⌘⇧Z)"
+      >
+        <Redo2 className="h-3.5 w-3.5" />
+      </Button>
+    </>
   );
 }

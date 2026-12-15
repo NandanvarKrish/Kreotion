@@ -23,8 +23,8 @@ Summary of the repository's existing 16-phase roadmap (`docs/ROADMAP.md`), clear
 - **10–12:** Collaboration & Page ACLs, Hybrid FTS + Trigram Search & Backlinks, Templates + Markdown/CSV/JSON Import & Export.
 - **13–15:** Kreotion AI (`@google/genai` + `pgvector`), Security/E2E Optimization, Production Deployment (`Vercel` + Node.js).
 
-## Structural Misalignment Noted
-- `docs/ROADMAP.md` was last updated `2026-12-08` and still frames Phases 06–15 around multi-tenant PostgreSQL/Vercel/Supabase concepts, whereas the codebase pivoted on `2026-12-12` to **single-user local-first Markdown + SQLite (`index.db`)** (`[[Architecture Decision Records]]`).
+## Synchronization Note
+- On `2026-12-15`, `docs/ROADMAP.md` and the accompanying `/docs/*.md` suite were synchronized to distinguish completed local-first Phases 00–05, Tasks/Focus productivity features, and Search/Tags/Recent features from still-planned relational database, collaboration, AI, and production deployment work (`[[Documentation Synchronization Audit]]`).
 
 ## Source Code References
 

@@ -62,12 +62,20 @@ export function useWorkspaces() {
   }, [workspaces, activeWorkspaceId, vaultActiveId]);
 
   React.useEffect(() => {
+    if (query.isLoading || vaultQuery.isLoading) return;
     if (activeWorkspace && activeWorkspace.id !== activeWorkspaceId) {
       setActiveWorkspaceId(activeWorkspace.id);
     } else if (workspaces.length === 0 && activeWorkspaceId !== null) {
       setActiveWorkspaceId(null);
     }
-  }, [activeWorkspace, activeWorkspaceId, workspaces.length, setActiveWorkspaceId]);
+  }, [
+    activeWorkspace,
+    activeWorkspaceId,
+    query.isLoading,
+    setActiveWorkspaceId,
+    vaultQuery.isLoading,
+    workspaces.length,
+  ]);
 
   const invalidate = React.useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: workspaceKeys.all });
@@ -77,9 +85,11 @@ export function useWorkspaces() {
   const switchActiveWorkspace = React.useCallback(
     (workspaceId: string) => {
       setActiveWorkspaceId(workspaceId);
-      void persistActiveWorkspace(workspaceId).then(() => {
-        void queryClient.invalidateQueries({ queryKey: workspaceKeys.vault });
-      });
+      void persistActiveWorkspace(workspaceId)
+        .then(() => {
+          void queryClient.invalidateQueries({ queryKey: workspaceKeys.vault });
+        })
+        .catch(() => undefined);
     },
     [queryClient, setActiveWorkspaceId],
   );
@@ -109,10 +119,18 @@ export function useWorkspaces() {
   const deleteMutation = useMutation({
     mutationFn: (workspaceId: string) => deleteWorkspace(workspaceId),
     onSuccess: (_data, deletedId) => {
-      invalidate();
+      queryClient.setQueryData<WorkspaceSummary[]>(workspaceKeys.all, (prev) =>
+        prev ? prev.filter((w) => w.id !== deletedId) : [],
+      );
+      queryClient.removeQueries({ queryKey: ['pages', deletedId] });
+      queryClient.removeQueries({ queryKey: ['tags', deletedId] });
+      queryClient.removeQueries({ queryKey: ['recent', deletedId] });
+      queryClient.removeQueries({ queryKey: ['tasks', deletedId] });
+      queryClient.removeQueries({ queryKey: ['search'] });
       if (activeWorkspaceId === deletedId) {
         setActiveWorkspaceId(null);
       }
+      invalidate();
     },
   });
 
@@ -131,6 +149,8 @@ export function useWorkspaces() {
       void queryClient.invalidateQueries({ queryKey: ['pages', res.workspaceId] });
       void queryClient.invalidateQueries({ queryKey: ['tags', res.workspaceId] });
       void queryClient.invalidateQueries({ queryKey: ['recent', res.workspaceId] });
+      void queryClient.invalidateQueries({ queryKey: ['tasks', res.workspaceId] });
+      void queryClient.invalidateQueries({ queryKey: ['search'] });
       setActiveWorkspaceId(res.workspaceId);
     },
   });
@@ -166,9 +186,10 @@ export function useWorkspaces() {
     onSuccess: (res) => {
       invalidate();
       void queryClient.invalidateQueries({ queryKey: ['pages', res.workspaceId] });
-      void queryClient.invalidateQueries({ queryKey: ['search', res.workspaceId] });
+      void queryClient.invalidateQueries({ queryKey: ['search'] });
       void queryClient.invalidateQueries({ queryKey: ['tags', res.workspaceId] });
       void queryClient.invalidateQueries({ queryKey: ['recent', res.workspaceId] });
+      void queryClient.invalidateQueries({ queryKey: ['tasks', res.workspaceId] });
       setActiveWorkspaceId(res.workspaceId);
     },
   });

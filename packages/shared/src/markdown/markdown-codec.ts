@@ -199,7 +199,13 @@ export function blockNodeToMarkdown(
         typeof props['language'] === 'string' ? props['language'].trim() : '';
       const lang = rawLang === 'plaintext' ? '' : rawLang;
       const code = (node.content ?? []).map((c) => c.text ?? '').join('');
-      const fence = code.includes('```') ? '~~~~' : '```';
+      const backtickMatches = code.match(/`+/g) ?? [];
+      const maxBackticks = backtickMatches.reduce((m, run) => Math.max(m, run.length), 0);
+      const fence = !code.includes('```')
+        ? '```'
+        : !code.includes('~~~~')
+          ? '~~~~'
+          : '`'.repeat(maxBackticks + 1);
       return `${fence}${lang}\n${code}\n${fence}`;
     }
     case 'equationBlock': {
@@ -314,7 +320,25 @@ function parseMarkdownLinkAt(
   return href ? { label, href, endIdx: i } : null;
 }
 
-const UNSAFE_URL_SCHEME_REGEX = /^(javascript|data|vbscript):/i;
+function isSafeMarkdownHref(rawHref: string): boolean {
+  const cleaned = Array.from(rawHref)
+    .filter((ch) => ch.charCodeAt(0) > 31 && ch.charCodeAt(0) !== 127)
+    .join('')
+    .trim();
+  if (!cleaned) return false;
+  const schemeMatch = cleaned.match(/^([a-zA-Z][a-zA-Z0-9+.-]*):/);
+  if (!schemeMatch) {
+    // Relative path or fragment link (e.g. ./img.png, ../Attachments/doc.pdf, #sec)
+    return !cleaned.startsWith('//');
+  }
+  const scheme = (schemeMatch[1] ?? '').toLowerCase();
+  return (
+    scheme === 'http' ||
+    scheme === 'https' ||
+    scheme === 'mailto' ||
+    scheme === 'kreotion'
+  );
+}
 
 function parseInlineMarkdown(text: string, depth = 0): ProseMirrorJSONNode[] {
   if (!text) return [];
@@ -338,7 +362,7 @@ function parseInlineMarkdown(text: string, depth = 0): ProseMirrorJSONNode[] {
     if (text[cursor] === '[' && text[cursor + 1] !== '[') {
       const parsedLink = parseMarkdownLinkAt(text, cursor);
       if (parsedLink) {
-        if (UNSAFE_URL_SCHEME_REGEX.test(parsedLink.href)) {
+        if (!isSafeMarkdownHref(parsedLink.href)) {
           pushPlainChunk(parsedLink.label);
         } else {
           const labelNodes = parseInlineMarkdown(parsedLink.label, depth + 1);
@@ -784,6 +808,43 @@ export function parseMarkdownToBlocks(markdownBody: string): ParsedMarkdownBlock
       continue;
     }
 
+    // Toggle block (<details><summary>...</summary>...</details>)
+    if (trimmed === '<details>') {
+      const summaryIdx = i + 1;
+      const summaryLine = lines[summaryIdx]?.trim() ?? '';
+      const summaryMatch = summaryLine.match(/^<summary>(.*)<\/summary>$/i);
+      if (summaryMatch) {
+        let closeIdx = summaryIdx + 1;
+        while (closeIdx < lines.length && lines[closeIdx]?.trim() !== '</details>') {
+          closeIdx += 1;
+        }
+        if (closeIdx < lines.length) {
+          const title = (summaryMatch[1] ?? 'Toggle').trim() || 'Toggle';
+          const innerMd = lines.slice(summaryIdx + 1, closeIdx).join('\n').trim();
+          const innerBlocks = innerMd
+            ? parseMarkdownToBlocks(innerMd).map((b) => ({
+                ...b.content,
+                type: b.type,
+                ...(Object.keys(b.props).length > 0 ? { attrs: b.props } : {}),
+              }))
+            : [{ type: 'paragraph' }];
+          blocks.push({
+            type: 'toggleBlock',
+            content: {
+              content:
+                innerBlocks.length > 0 ? innerBlocks : [{ type: 'paragraph' }],
+            },
+            props: { title },
+            plainText: [title, ...innerBlocks.map((c) => extractPlainTextFromNode(c))]
+              .filter(Boolean)
+              .join(' '),
+          });
+          i = closeIdx + 1;
+          continue;
+        }
+      }
+    }
+
     // TOC / Breadcrumb markers
     if (trimmed === '[[_TOC_]]' || trimmed === '<!-- kreotion:toc -->') {
       blocks.push({ type: 'tocBlock', content: {}, props: {}, plainText: '' });
@@ -833,7 +894,7 @@ export function parseMarkdownToBlocks(markdownBody: string): ParsedMarkdownBlock
     }
 
     const mdImageMatch = trimmed.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
-    if (mdImageMatch) {
+    if (mdImageMatch && isSafeMarkdownHref(mdImageMatch[2] ?? '')) {
       const alt = mdImageMatch[1] ?? '';
       const rawSrc = mdImageMatch[2] ?? '';
       const normalizedPath = rawSrc.replace(/^(?:\.\.\/)+/, '').replace(/^\.\//, '');
@@ -857,7 +918,8 @@ export function parseMarkdownToBlocks(markdownBody: string): ParsedMarkdownBlock
     if (
       mdAttachmentLinkMatch &&
       ATTACHMENT_EXT_REGEX.test(mdAttachmentLinkMatch[2] ?? '') &&
-      !/^https?:\/\//i.test(mdAttachmentLinkMatch[2] ?? '')
+      !/^https?:\/\//i.test(mdAttachmentLinkMatch[2] ?? '') &&
+      isSafeMarkdownHref(mdAttachmentLinkMatch[2] ?? '')
     ) {
       const label = mdAttachmentLinkMatch[1] ?? '';
       const rawSrc = mdAttachmentLinkMatch[2] ?? '';
@@ -975,10 +1037,15 @@ export function parseMarkdownToBlocks(markdownBody: string): ParsedMarkdownBlock
         nextTrim.startsWith('```') ||
         nextTrim.startsWith('~~~') ||
         nextTrim === '$$' ||
+        nextTrim === '<details>' ||
+        nextTrim === '[[_TOC_]]' ||
+        nextTrim === '<!-- kreotion:toc -->' ||
+        nextTrim === '<!-- kreotion:breadcrumb -->' ||
         nextTrim.startsWith('>') ||
         /^(-{3,}|\*{3,}|_{3,})$/.test(nextTrim) ||
         classifyListLine(next) !== null ||
         /^!\[/.test(nextTrim) ||
+        /^!\[\[[^\]]+\]\]$/.test(nextTrim) ||
         (nextTrim.includes('|') &&
           i + 1 < lines.length &&
           isTableSeparatorLine(lines[i + 1] ?? ''))

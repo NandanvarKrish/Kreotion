@@ -29,12 +29,12 @@ Keyboard-driven `/` block insertion menu and `@` inline mention autocomplete pow
 ---
 
 ## Slash Commands (`SLASH_COMMAND_ITEMS`)
-`22` commands matching keywords via query filter:
-- **Text:** `Text`, `Heading 1`, `Heading 2`, `Heading 3`, `Quote`, `Callout`, `Divider`
-- **Lists & Structure:** `Bulleted list`, `Numbered list`, `To-do list`, `Toggle list`, `Table`
-- **Code & Math:** `Code block`, `Math equation`
+`24` commands matching keywords via query filter:
+- **Text:** `Text`, `Heading 1`, `Heading 2`, `Heading 3`, `Quote`, `Callout`, `Divider`, `Hyperlink`
+- **Lists & Structure:** `Bulleted list`, `Numbered list`, `Checklist`, `Toggle list`
+- **Code & Math:** `Code block`, `Inline code`, `Block equation`
 - **Media & Embeds:** `Image`, `Video`, `Audio`, `File attachment`, `Web bookmark`, `Embed`
-- **Advanced:** `Table of contents`, `Breadcrumb`
+- **Advanced:** `Table`, `Table of contents`, `Breadcrumb`
 
 ## Inline Mentions (`@`)
 - Combines workspace pages (`kind: 'page'`, click navigates via `onNavigatePage`) and `members` (`kind: 'user'`).
@@ -42,7 +42,7 @@ Keyboard-driven `/` block insertion menu and `@` inline mention autocomplete pow
 
 ## Source Code References
 
-- `apps/web/src/features/editor/extensions/slash-commands.ts` — All `22` `SLASH_COMMAND_ITEMS`.
+- `apps/web/src/features/editor/extensions/slash-commands.ts` — All `24` `SLASH_COMMAND_ITEMS`.
 - `apps/web/src/features/editor/components/SlashCommandMenu.tsx` & `MentionList.tsx` — Keyboard arrow/Enter/Escape selection lists.
 - `apps/web/src/features/editor/extensions/MentionExtension.ts` — TipTap `@tiptap/suggestion` popup lifecycle.
 

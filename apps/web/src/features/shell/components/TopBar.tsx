@@ -29,7 +29,10 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { PageIcon } from '@/features/shell/components/PageIcon';
-import { useProductivityStore } from '@/stores/productivity.store';
+import {
+  formatTimerClock,
+  useProductivityStore,
+} from '@/stores/productivity.store';
 import { useShellStore } from '@/stores/shell.store';
 import { useThemeStore } from '@/stores/theme.store';
 import { cn, formatRelativeTime } from '@/lib/utils';
@@ -41,6 +44,53 @@ interface TopBarProps {
   onToggleFavorite: (page: PageNode) => Promise<unknown>;
   onDuplicatePage: (page: PageNode) => Promise<unknown>;
   onMovePageToTrash: (pageId: string) => Promise<unknown>;
+}
+
+function TopBarTimerChip() {
+  const timerStatus = useProductivityStore((s) => s.status);
+  const timerMode = useProductivityStore((s) => s.mode);
+  const focusVariant = useProductivityStore((s) => s.focusVariant);
+  const pomodoroPhase = useProductivityStore((s) => s.pomodoroPhase);
+  const remainingSeconds = useProductivityStore((s) => s.remainingSeconds);
+  const elapsedSeconds = useProductivityStore((s) => s.elapsedSeconds);
+  const openTimer = useProductivityStore((s) => s.openTimer);
+
+  if (timerStatus !== 'running' && timerStatus !== 'paused') {
+    return null;
+  }
+
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      className="h-7 gap-1.5 px-2 font-mono text-xs text-foreground tabular-nums"
+      onClick={() => {
+        openTimer(timerMode);
+      }}
+      aria-label="Open active timer"
+    >
+      <Timer
+        className={cn(
+          'h-3.5 w-3.5 text-accent',
+          timerStatus === 'running' && 'animate-pulse',
+        )}
+      />
+      <span className="font-sans text-[11px] text-muted-foreground">
+        {timerMode === 'pomodoro'
+          ? pomodoroPhase === 'work'
+            ? 'Work'
+            : 'Break'
+          : focusVariant === 'stopwatch'
+            ? 'Stopwatch'
+            : 'Focus'}
+      </span>
+      <span>
+        {timerMode === 'focus' && focusVariant === 'stopwatch'
+          ? formatTimerClock(elapsedSeconds)
+          : formatTimerClock(remainingSeconds)}
+      </span>
+    </Button>
+  );
 }
 
 export function TopBar({
@@ -58,10 +108,6 @@ export function TopBar({
   const setMobileSidebarOpen = useShellStore((s) => s.setMobileSidebarOpen);
   const setSearchOpen = useShellStore((s) => s.setSearchOpen);
   const setCommandPaletteOpen = useShellStore((s) => s.setCommandPaletteOpen);
-  const timerStatus = useProductivityStore((s) => s.status);
-  const timerMode = useProductivityStore((s) => s.mode);
-  const remainingSeconds = useProductivityStore((s) => s.remainingSeconds);
-  const openTimer = useProductivityStore((s) => s.openTimer);
   const resolvedTheme = useThemeStore((s) => s.resolvedTheme);
   const setPreference = useThemeStore((s) => s.setPreference);
 
@@ -237,23 +283,7 @@ export function TopBar({
           </>
         )}
 
-        {(timerStatus === 'running' || timerStatus === 'paused') && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-7 gap-1.5 px-2 font-mono text-xs text-foreground"
-            onClick={() => {
-              openTimer(timerMode);
-            }}
-            aria-label="Open active timer"
-          >
-            <Timer className={cn('h-3.5 w-3.5 text-accent', timerStatus === 'running' && 'animate-pulse')} />
-            <span>
-              {String(Math.floor(remainingSeconds / 60)).padStart(2, '0')}:
-              {String(remainingSeconds % 60).padStart(2, '0')}
-            </span>
-          </Button>
-        )}
+        <TopBarTimerChip />
 
         <Button
           variant="outline"

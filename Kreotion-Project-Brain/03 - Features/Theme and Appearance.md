@@ -24,8 +24,8 @@ System-aware Light and Dark themes persisted across browser reloads via `localSt
 ## Feature Traceability Map
 
 - **Pre-Paint Script:** `apps/web/index.html` inline script toggles `.dark` on `document.documentElement` before initial paint.
-- **State Store:** `useThemeStore` (`apps/web/src/stores/theme.store.ts`) persisting `{ preference }` under `localStorage['kreotion-theme']`.
-- **UI Controls:** `SettingsDialog` (`Appearance` tab with `Light`, `Dark`, `System` cards), `TopBar` quick toggle button, `HomeDashboard` quick action button.
+- **State Store:** `useThemeStore` (`apps/web/src/stores/theme.store.ts`) validating persisted JSON against `ThemePreferenceSchema` (`packages/shared`) under `localStorage['kreotion-theme']`.
+- **UI Controls:** `SettingsDialog` (`Appearance` tab with `Light`, `Dark`, `System` cards), `TopBar` quick toggle button, `HomeDashboard` quick action button, and `CommandPaletteDialog`.
 - **OS Listener:** `AppShell` listens to `window.matchMedia('(prefers-color-scheme: dark)')` `change` events -> calls `syncResolvedTheme()`.
 - **Design Tokens:** `apps/web/src/styles/tokens.css` (`:root` and `.dark` HSL variables) consumed by `apps/web/tailwind.config.ts`.
 

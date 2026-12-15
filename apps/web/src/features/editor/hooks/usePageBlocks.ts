@@ -35,12 +35,26 @@ function draftStorageKey(pageId: string): string {
   return `kreotion-editor-draft:${pageId}`;
 }
 
+function isPlainRecord(val: unknown): val is Record<string, unknown> {
+  return Boolean(val) && typeof val === 'object' && !Array.isArray(val);
+}
+
 function readLocalDraft(pageId: string): LocalDraftBackup | null {
   if (typeof window === 'undefined') return null;
   try {
     const raw = window.localStorage.getItem(draftStorageKey(pageId));
     if (!raw) return null;
-    return JSON.parse(raw) as LocalDraftBackup;
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      !isPlainRecord(parsed) ||
+      typeof parsed['baseDocVersion'] !== 'number' ||
+      !isPlainRecord(parsed['doc']) ||
+      parsed['doc']['type'] !== 'doc' ||
+      typeof parsed['updatedAt'] !== 'string'
+    ) {
+      return null;
+    }
+    return parsed as unknown as LocalDraftBackup;
   } catch {
     return null;
   }
@@ -77,10 +91,10 @@ export function usePageBlocks(pageId: string) {
   const [saveStatus, setSaveStatus] = React.useState<EditorSaveStatus>('idle');
   const [lastSavedAt, setLastSavedAt] = React.useState<string | null>(null);
   const [saveError, setSaveError] = React.useState<string | null>(null);
-  const [remoteUpdateAvailable, setRemoteUpdateAvailable] = React.useState(false);
   const [pendingRecoveryDraft, setPendingRecoveryDraft] =
     React.useState<LocalDraftBackup | null>(() => readLocalDraft(pageId));
 
+  const mountedRef = React.useRef(true);
   const docVersionRef = React.useRef<number>(1);
   const snapshotsRef = React.useRef<PersistedBlockSnapshot[]>([]);
   const latestDocRef = React.useRef<ProseMirrorJSONDoc | null>(null);
@@ -92,15 +106,29 @@ export function usePageBlocks(pageId: string) {
   const retryCountRef = React.useRef(0);
 
   React.useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  React.useEffect(() => {
     saveStatusRef.current = saveStatus;
   }, [saveStatus]);
 
-  // Sync baseline snapshots when remote document loads
+  // Sync baseline snapshots only when remote document actually advances cleanly while editor is idle
   React.useEffect(() => {
     if (!query.data) return;
+    if (isSavingRef.current) return;
+    if (saveStatusRef.current === 'dirty') return;
+    if (
+      snapshotsRef.current.length > 0 &&
+      docVersionRef.current === query.data.docVersion
+    ) {
+      return;
+    }
     docVersionRef.current = query.data.docVersion;
     snapshotsRef.current = blocksToSnapshots(query.data.blocks);
-    setRemoteUpdateAvailable(false);
     setPendingRecoveryDraft(readLocalDraft(pageId));
   }, [pageId, query.data]);
 
@@ -150,32 +178,48 @@ export function usePageBlocks(pageId: string) {
         docVersionRef.current = result.newDocVersion;
         snapshotsRef.current = diff.nextSnapshots;
         retryCountRef.current = 0;
-        clearLocalDraft(pageId);
-        setLastSavedAt(result.savedAt);
-        setSaveStatus('saved');
-        setRemoteUpdateAvailable(false);
-        void queryClient.invalidateQueries({ queryKey: editorKeys.document(pageId) });
+
+        // Preserve newer concurrent edits if user typed while savePageBlocks was in-flight
+        const hasNewerConcurrentEdits =
+          latestDocRef.current !== null && latestDocRef.current !== doc;
+
+        if (!hasNewerConcurrentEdits) {
+          clearLocalDraft(pageId);
+        } else {
+          pendingFlushAfterSaveRef.current = true;
+        }
+
+        if (mountedRef.current) {
+          setLastSavedAt(result.savedAt);
+          setSaveStatus(hasNewerConcurrentEdits ? 'dirty' : 'saved');
+        }
         void queryClient.invalidateQueries({ queryKey: ['search'] });
         void queryClient.invalidateQueries({ queryKey: ['tasks'] });
         return true;
       } catch (err) {
         if (err instanceof SaveConflictError) {
-          setSaveStatus('conflict');
-          setSaveError(err.message);
+          if (mountedRef.current) {
+            setSaveStatus('conflict');
+            setSaveError(err.message);
+          }
           return false;
         }
 
         const message =
           err instanceof Error ? err.message : 'Failed to persist page blocks';
-        setSaveStatus('error');
-        setSaveError(message);
+        if (mountedRef.current) {
+          setSaveStatus('error');
+          setSaveError(message);
 
-        if (retryCountRef.current < 2) {
-          retryCountRef.current += 1;
-          const delayMs = 1500 * retryCountRef.current;
-          retryTimerRef.current = window.setTimeout(() => {
-            void persistNow();
-          }, delayMs);
+          if (retryCountRef.current < 2) {
+            retryCountRef.current += 1;
+            const delayMs = 1500 * retryCountRef.current;
+            retryTimerRef.current = window.setTimeout(() => {
+              if (mountedRef.current) {
+                void persistNow();
+              }
+            }, delayMs);
+          }
         }
         return false;
       } finally {
@@ -269,7 +313,6 @@ export function usePageBlocks(pageId: string) {
     saveStatus,
     lastSavedAt,
     saveError,
-    remoteUpdateAvailable,
     pendingRecoveryDraft,
     scheduleSave,
     flushSaveNow: () => persistNow(),

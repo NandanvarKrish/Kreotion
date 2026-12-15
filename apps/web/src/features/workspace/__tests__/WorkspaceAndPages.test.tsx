@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { VaultInfo, WorkspaceSummary } from '@kreotion/shared';
+import type { PageNode, VaultInfo, WorkspaceSummary } from '@kreotion/shared';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { SidebarPageTree } from '@/features/shell/components/SidebarPageTree';
 import { VaultSettingsPanel } from '@/features/workspace/components/VaultSettingsPanel';
 import { WorkspaceSettingsPanel } from '@/features/workspace/components/WorkspaceSettingsPanel';
+import { formatRelativeTime } from '@/lib/utils';
 import * as workspaceService from '@/features/workspace/services/workspace.service';
 import * as pagesService from '@/features/navigation/services/pages.service';
 import * as blocksService from '@/features/editor/services/blocks.service';
@@ -192,6 +194,51 @@ describe('Local Vault Service API Clients, Media Validation & Workspace UI', () 
 
     await waitFor(() => {
       expect(onExportMarkdown).toHaveBeenCalledWith(WORKSPACE.id, '/tmp/exported');
+    });
+  });
+
+  it('guards formatRelativeTime on malformed dates and supports sidebar inline rename cleanly', async () => {
+    expect(formatRelativeTime('invalid-date')).toBe('');
+    const page: PageNode = {
+      id: '22222222-2222-4222-8222-222222222222',
+      workspaceId: WORKSPACE.id,
+      parentId: null,
+      title: 'Initial Note',
+      icon: null,
+      kind: 'document',
+      visibility: 'workspace',
+      isFavorite: false,
+      isDeleted: false,
+      orderKey: 'V',
+      updatedAt: '2026-12-15T10:00:00.000Z',
+      lastEditedBy: null,
+      lastEditedByName: 'Local Vault',
+    };
+    const onRenamePage = vi.fn().mockResolvedValue(page);
+
+    renderWithProviders(
+      <SidebarPageTree
+        pages={[page]}
+        actions={{
+          onCreatePage: vi.fn().mockResolvedValue(page),
+          onRenamePage,
+          onToggleFavorite: vi.fn().mockResolvedValue(page),
+          onDuplicatePage: vi.fn().mockResolvedValue(page),
+          onMovePageToTrash: vi.fn().mockResolvedValue(undefined),
+        }}
+      />,
+    );
+
+    fireEvent.pointerDown(screen.getByLabelText('More actions for Initial Note'));
+    const renameItem = await screen.findByText('Rename');
+    fireEvent.click(renameItem);
+
+    const input = await screen.findByDisplayValue('Initial Note');
+    fireEvent.change(input, { target: { value: 'Renamed Note' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    await waitFor(() => {
+      expect(onRenamePage).toHaveBeenCalledWith(page.id, 'Renamed Note');
     });
   });
 });

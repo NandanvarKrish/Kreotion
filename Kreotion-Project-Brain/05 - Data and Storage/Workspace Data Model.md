@@ -33,6 +33,12 @@ Verified runtime data models across TypeScript Zod contracts (`@kreotion/shared`
    - `id`, `workspaceId`, `pageId` (FK `ON DELETE CASCADE`), `blockId`, `relative_path` (unique inside workspace), `file_name`, `mime_type`, `size_bytes`, `media_kind`, `created_at`.
 5. **Internal Link (`page_links`):**
    - `source_page_id` (FK `ON DELETE CASCADE`), `target_page_id` (FK `ON DELETE SET NULL`), `link_text`, composite PK `(source_page_id, link_text)`.
+6. **Tags (`page_tags` & `WorkspaceTagSummary` + `workspace.tagCatalog`):**
+   - `workspace_id`, `page_id` (FK `ON DELETE CASCADE`), normalized `tag` (`PRIMARY KEY (page_id, tag)`), paired with catalog persistence in workspace metadata JSON (`[[Tags System]]`).
+7. **Recent Activity (`recent_pages` & `RecentPageEntry`):**
+   - `page_id` (PK, FK `ON DELETE CASCADE`), `workspace_id` (FK `ON DELETE CASCADE`), `last_opened_at`, mirrored to `.kreotion/metadata/recent-activity.json` (`[[Favorites and Recent Pages]]`).
+8. **Tasks (`workspace_tasks` & `markdown_task_meta` <-> `WorkspaceTask` & `Databases/*.json`):**
+   - Combines standalone tasks (`source: 'standalone'`) stored in `Databases/tasks.json` + `workspace_tasks` with live Markdown `- [ ]` / `- [x]` checklist tasks (`source: 'markdown'`) enriched with `Databases/markdown-task-meta.json` + `markdown_task_meta` (`[[Task Manager]]`).
 
 ---
 

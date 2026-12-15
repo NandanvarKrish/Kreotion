@@ -26,28 +26,34 @@ AppShell
 ├── Desktop Collapsible Sidebar (hidden on <md; w-64 or w-0)
 │   └── Sidebar
 │       ├── WorkspaceSwitcher (+ Create workspace modal)
-│       ├── Primary Nav (Search, Home, Inbox, Settings)
+│       ├── Primary Nav (Search, Command Palette, Home, Tasks, Focus Timer, Inbox, Settings)
+│       ├── Recent Section -> SidebarRecentSection
+│       ├── Tags Section -> SidebarTagsSection (tag chips + global rename/delete)
 │       ├── Favorites Section -> SidebarPageTree
 │       ├── Workspace Section -> SidebarPageTree
 │       ├── Shared Section -> SidebarPageTree
 │       └── Bottom Utilities -> TrashPopover, Import, Workspace settings
 ├── Mobile Sheet Drawer -> Sidebar (isMobileDrawer)
-├── TopBar (Menu/Expand triggers, Ancestor Breadcrumbs, Favorite, Search, Theme, Overflow Menu)
+├── TopBar (Menu/Expand triggers, Ancestor Breadcrumbs, Favorite, Search, Timer Trigger, Theme, Overflow Menu)
 ├── <main> wrapped in <ErrorBoundary>
-│   ├── route 'home' -> HomeDashboard
+│   ├── TimerCompletionBanner (non-intrusive completion bar)
+│   ├── route 'home' -> HomeDashboard (Tasks overview, Favorites, Recently visited, Recently edited, Tag filter)
+│   ├── route 'tasks' -> Lazy TasksView (All, Today, Upcoming, Completed + Markdown checklist sync)
 │   ├── route 'inbox' -> InboxView
 │   └── route 'page' -> PageViewShell
-│       ├── Editable Title Input + Metadata Badges
+│       ├── Editable Title Input + Metadata Badges + PageTagsEditor
 │       ├── Sub-pages quick pills + Add sub-page
-│       └── BlockEditor -> EditorRuntimeContext -> BlockEditorCanvas
+│       └── Lazy BlockEditor -> EditorRuntimeContext -> BlockEditorCanvas
 │           ├── TableControlsBar
-│           ├── EditorBubbleMenu
+│           ├── EditorBubbleMenu + HyperlinkDialog / LinkActionPopover
 │           ├── BlockGutterOverlay (+ menu, Drag/Reorder, Convert, Duplicate, Delete)
 │           └── Tiptap <EditorContent> (+ 9 custom NodeView components)
 └── Global Modals
-    ├── SearchCommandDialog
-    ├── SettingsDialog (Appearance, WorkspaceSettingsPanel, VaultSettingsPanel, Shortcuts)
-    └── ImportMarkdownDialog
+    ├── CommandPaletteDialog (Cmd/Ctrl+K)
+    ├── SearchCommandDialog (Cmd/Ctrl+Shift+F)
+    ├── ProductivityTimerDialog (Focus + Pomodoro + TimerSettingsPanel)
+    ├── Lazy SettingsDialog (Appearance, WorkspaceSettingsPanel, VaultSettingsPanel, Shortcuts)
+    └── Lazy ImportMarkdownDialog
 ```
 
 ---

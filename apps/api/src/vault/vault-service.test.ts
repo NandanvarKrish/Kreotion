@@ -838,4 +838,85 @@ describe('Local-First Vault Storage Engine (Markdown + YAML + SQLite)', () => {
     expect(afterRestart[0]?.pageTitle).toBeNull();
     service.close();
   });
+
+  it('prevents circular page moves, isolates SQL LIKE wildcards, cleans up attachments on delete, supports case-only rename, and searches Unicode content', async () => {
+    const vaultRoot = await makeTempDir('kreotion-audit-');
+    const service = await KreotionVaultService.open(vaultRoot);
+    const ws = await service.createWorkspace({
+      name: 'Audit Space',
+      description: 'Regression checks',
+      icon: 'A',
+    });
+
+    const parent = await service.createPage(ws.id, { title: 'Root_One' });
+    const child = await service.createPage(ws.id, {
+      title: 'Child Node',
+      parentId: parent.id,
+    });
+    const siblingWild = await service.createPage(ws.id, { title: 'RootXOne' });
+    const siblingChild = await service.createPage(ws.id, {
+      title: 'Sibling Nested',
+      parentId: siblingWild.id,
+    });
+
+    // Circular move: parent -> child must fail cleanly without corrupting pages
+    await expect(
+      service.updatePage(parent.id, { parentId: child.id }),
+    ).rejects.toThrow(/descendants/i);
+
+    // Save attachment inside parent and verify delete removes its disk folder too
+    const attach = await service.saveAttachment(ws.id, {
+      pageId: siblingChild.id,
+      blockId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1',
+      fileName: 'note.txt',
+      mimeType: 'text/plain',
+      mediaKind: 'file',
+      bytes: Buffer.from('hello'),
+    });
+    const wsFolder = service
+      .listWorkspaces()
+      .find((w) => w.id === ws.id)?.slug;
+    expect(wsFolder).toBeDefined();
+
+    // Deleting Root_One must NOT remove RootXOne's nested page despite '_' wildcard
+    await service.deletePage(parent.id);
+    const remainingPages = service.listPages(ws.id);
+    expect(remainingPages.some((p) => p.id === siblingChild.id)).toBe(true);
+
+    // Deleting siblingChild removes its attachment file from disk
+    await service.deletePage(siblingChild.id);
+    await expect(
+      service.readAttachmentByRelativePath(ws.id, attach.storagePath),
+    ).rejects.toThrow();
+
+    // Case-only page rename preserves exact title casing without creating "-2.md"
+    const renamedCase = await service.updatePage(siblingWild.id, {
+      title: 'rootxone',
+    });
+    expect(renamedCase.title).toBe('rootxone');
+
+    // Unicode content search finds accented terms
+    await service.savePageBlocks(siblingWild.id, {
+      expectedDocVersion: 1,
+      upserts: [
+        {
+          id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2',
+          parentBlockId: null,
+          type: 'paragraph',
+          orderKey: 'V',
+          content: { content: [{ type: 'text', text: 'Café résumé architecture' }] },
+          props: {},
+          plainText: 'Café résumé architecture',
+        },
+      ],
+      deleteIds: [],
+    });
+    const unicodeHits = await service.searchPagesGlobal({
+      query: 'Café',
+      workspaceId: ws.id,
+    });
+    expect(unicodeHits.some((h) => h.pageId === siblingWild.id)).toBe(true);
+
+    service.close();
+  });
 });

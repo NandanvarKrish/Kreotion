@@ -19,14 +19,19 @@ export function BookmarkBlockView({
   const [draftUrl, setDraftUrl] = React.useState(url);
   const [urlError, setUrlError] = React.useState<string | null>(null);
 
+  React.useEffect(() => {
+    setDraftUrl(url);
+  }, [url]);
+
   const handleSaveUrl = (e: React.SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!isSafeLinkUrl(draftUrl)) {
+    const trimmed = draftUrl.trim();
+    if (!isSafeLinkUrl(trimmed) || !/^https?:\/\//i.test(trimmed)) {
       setUrlError('Enter a valid http:// or https:// URL.');
       return;
     }
     setUrlError(null);
-    const parsed = new URL(draftUrl.trim());
+    const parsed = new URL(trimmed);
     updateAttributes({
       url: parsed.toString(),
       title: title || parsed.hostname,

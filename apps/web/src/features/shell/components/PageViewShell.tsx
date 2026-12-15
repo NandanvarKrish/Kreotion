@@ -9,9 +9,15 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/common/EmptyState';
-import { BlockEditor } from '@/features/editor/components/BlockEditor';
 import { PageTagsEditor } from '@/features/navigation/components/PageTagsEditor';
+
+const LazyBlockEditor = React.lazy(() =>
+  import('@/features/editor/components/BlockEditor').then((m) => ({
+    default: m.BlockEditor,
+  })),
+);
 import { PageIcon } from '@/features/shell/components/PageIcon';
 import { useShellStore } from '@/stores/shell.store';
 import { formatRelativeTime } from '@/lib/utils';
@@ -127,13 +133,19 @@ export function PageViewShell({
 
         <Input
           value={titleDraft}
+          maxLength={240}
           onChange={(e) => {
             setTitleDraft(e.target.value);
           }}
           onBlur={() => {
-            if (titleDraft.trim() !== page.title) {
-              void onRenamePage(page.id, titleDraft);
+            const normalized = titleDraft.trim() || 'Untitled';
+            if (normalized === page.title) {
+              setTitleDraft(page.title);
+              return;
             }
+            void onRenamePage(page.id, titleDraft).catch(() => {
+              setTitleDraft(page.title);
+            });
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
@@ -188,17 +200,27 @@ export function PageViewShell({
       </div>
 
       {/* Tiptap Block-Based Editor */}
-      <BlockEditor
-        key={page.id}
-        workspaceId={workspaceId}
-        pageId={page.id}
-        editable={true}
-        pages={activePages}
-        ancestors={ancestors}
-        onNavigatePage={(targetPageId) => {
-          navigate({ kind: 'page', pageId: targetPageId });
-        }}
-      />
+      <React.Suspense
+        fallback={
+          <div className="space-y-3 py-4" aria-label="Loading editor">
+            <Skeleton className="h-6 w-2/3" />
+            <Skeleton className="h-4 w-full" />
+            <Skeleton className="h-4 w-5/6" />
+          </div>
+        }
+      >
+        <LazyBlockEditor
+          key={page.id}
+          workspaceId={workspaceId}
+          pageId={page.id}
+          editable={true}
+          pages={activePages}
+          ancestors={ancestors}
+          onNavigatePage={(targetPageId) => {
+            navigate({ kind: 'page', pageId: targetPageId });
+          }}
+        />
+      </React.Suspense>
     </div>
   );
 }

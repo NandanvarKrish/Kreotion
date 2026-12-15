@@ -19,7 +19,8 @@ How developers run, debug, and verify KREOTION locally.
 ---
 
 ## Commands
-- **`npm run dev`:** Executes `scripts/dev.mjs`, launching `apps/api` (`tsx watch src/server.ts` on port `4000`) and `apps/web` (`vite` on port `5173` proxying `/api` and `/health` to `127.0.0.1:4000`).
+- **`npm run dev`:** Executes `scripts/dev.mjs`, launching `apps/api` (`tsx watch src/server.ts` on `127.0.0.1:4000`) and `apps/web` (`vite` on `127.0.0.1:3000`, proxying `/api` and `/health` to `127.0.0.1:4000`).
+- **`npm run start`:** Executes `scripts/start.mjs`, serving the production Vite build (`apps/web/dist`) + local API on `127.0.0.1:3000`.
 - **`npm run dev:api` / `npm run dev:web`:** Launch backend or frontend independently.
 - **Verification Gate:** `npm run build && npm run typecheck && npm run lint && npm test`.
 
@@ -29,8 +30,9 @@ How developers run, debug, and verify KREOTION locally.
 ## Source Code References
 
 - `scripts/dev.mjs` — Unified dev spawner.
+- `scripts/start.mjs` — Unified production runner.
 - `apps/api/package.json` — `tsx watch src/server.ts` hot reload.
-- `apps/web/vite.config.ts` — Vite dev proxy settings.
+- `apps/web/vite.config.ts` — Vite dev server (`127.0.0.1:3000`) and `/api` proxy settings.
 
 ---
 

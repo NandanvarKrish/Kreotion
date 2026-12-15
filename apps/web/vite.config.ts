@@ -10,10 +10,9 @@ export default defineConfig({
     },
   },
   server: {
-    host: '0.0.0.0',
+    host: '127.0.0.1',
     port: 3000,
     strictPort: true,
-    allowedHosts: true,
     proxy: {
       '/api': {
         target: 'http://127.0.0.1:4000',
@@ -22,6 +21,30 @@ export default defineConfig({
       '/health': {
         target: 'http://127.0.0.1:4000',
         changeOrigin: true,
+      },
+    },
+  },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          if (id.includes('/katex/')) return 'vendor-katex';
+          if (id.includes('/lowlight/') || id.includes('/highlight.js/')) {
+            return 'vendor-highlight';
+          }
+          if (id.includes('/@tiptap/')) return 'vendor-tiptap';
+          if (id.includes('/prosemirror-')) return 'vendor-prosemirror';
+          if (id.includes('/@radix-ui/')) return 'vendor-radix';
+          if (
+            id.includes('/react/') ||
+            id.includes('/react-dom/') ||
+            id.includes('/@tanstack/')
+          ) {
+            return 'vendor-core';
+          }
+          return undefined;
+        },
       },
     },
   },

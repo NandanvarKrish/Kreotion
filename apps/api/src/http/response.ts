@@ -43,6 +43,14 @@ export function sendSuccess(
   res.end(JSON.stringify(payload));
 }
 
+const SANDBOXED_BINARY_MIME_TYPES = new Set([
+  'image/svg+xml',
+  'text/html',
+  'application/xhtml+xml',
+  'application/xml',
+  'text/xml',
+]);
+
 export function sendBinary(
   res: ServerResponse,
   corsOrigin: string,
@@ -52,10 +60,15 @@ export function sendBinary(
 ): void {
   applyCorsHeaders(res, corsOrigin);
   const safeDispositionName = fileName.replace(/["\r\n]/g, '_');
+  const normalizedMime = mimeType.split(';')[0]?.trim().toLowerCase() || 'application/octet-stream';
+  const requiresSandbox = SANDBOXED_BINARY_MIME_TYPES.has(normalizedMime);
   res.writeHead(200, {
     'Content-Type': mimeType,
     'Content-Length': String(buffer.byteLength),
-    'Content-Disposition': `inline; filename="${safeDispositionName}"`,
+    'Content-Disposition': `${requiresSandbox ? 'attachment' : 'inline'}; filename="${safeDispositionName}"`,
+    ...(requiresSandbox
+      ? { 'Content-Security-Policy': "sandbox; default-src 'none'" }
+      : {}),
     'Cache-Control': 'private, max-age=300',
   });
   res.end(buffer);
@@ -84,7 +97,13 @@ export function sendError(
     return;
   }
 
-  const message = err instanceof Error ? err.message : 'Unexpected server error';
+  const message =
+    process.env['NODE_ENV'] === 'production'
+      ? 'Internal server error'
+      : 'Internal server error';
+  if (err instanceof Error && process.env['NODE_ENV'] !== 'test') {
+    console.error(`[kreotion-api] ${requestId}:`, err);
+  }
   const payload: ApiErrorEnvelope = {
     error: {
       code: 'INTERNAL_ERROR',

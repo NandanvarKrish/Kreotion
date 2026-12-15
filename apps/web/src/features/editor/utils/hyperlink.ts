@@ -99,8 +99,9 @@ export function applyHyperlinkToEditor(
       if (!linkType) return false;
       const safeFrom = Math.max(0, Math.min(target.from, tr.doc.content.size));
       const safeTo = Math.max(safeFrom, Math.min(target.to, tr.doc.content.size));
+      const samplePos = safeTo > safeFrom ? safeFrom + 1 : safeFrom;
       const preservedMarks = state.doc
-        .resolve(safeFrom)
+        .resolve(Math.min(samplePos, tr.doc.content.size))
         .marks()
         .filter((m) => m.type !== linkType);
       const linkMark = linkType.create({ href: validatedUrl });

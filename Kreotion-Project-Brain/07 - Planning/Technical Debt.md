@@ -17,19 +17,17 @@ Verified code, dependency, artifact, and documentation debt discovered in the re
 
 ---
 
-1. **Outdated `/docs/` Specifications (`docs/ARCHITECTURE.md`, `DATABASE_SCHEMA.md`, `AI_ARCHITECTURE.md`, `SECURITY.md`, `DEVELOPMENT_GUIDE.md`, `PRODUCT_REQUIREMENTS.md`):**
-   - Multiple docs still describe removed Supabase / PostgreSQL / `pgvector` / Vercel architecture or `BackendNotConfiguredError`, creating contradictions with `apps/api/src/vault/`.
-2. **Stale `apps/api/dist/` Build Leftovers & Empty Source Directories:**
-   - `apps/api/src/lib/` and `apps/api/src/middleware/` are empty directories, while `apps/api/dist/` still contains leftover compiled JS files (`dist/lib/supabase.js`, `dist/middleware/auth.js`, `dist/middleware/rbac.js`, `dist/modules/workspaces/invitations.handler.js`) from prior phases. Clean `rm -rf apps/api/dist && npm run build` has not been run yet.
-3. **Unused `@dnd-kit/*` Packages & Dead RBAC/Profile Schemas:**
+1. **Stale `apps/api/dist/` Build Leftovers & Empty Source Directories:**
+   - `apps/api/src/lib/` and `apps/api/src/middleware/` are empty directories left over from earlier auth/Supabase removal (`clean` build recommended if stale `.js` files exist in `apps/api/dist/`).
+2. **Unused `@dnd-kit/*` Packages & Dead RBAC/Profile Schemas:**
    - `@dnd-kit/core`, `@dnd-kit/sortable`, `@dnd-kit/utilities` are declared in `apps/web/package.json` with zero imports in `src/`.
-   - `packages/shared/src/rbac/workspace-permissions.ts` (`canInviteMembers`, etc.) and `UserProfile`/`WorkspaceInvitation` schemas remain untested/unused in live UI/API execution.
-4. **Duplicated Small Helpers Between `vault-service.ts` and `vault-import.ts`:**
+   - `packages/shared/src/rbac/workspace-permissions.ts` (`canInviteMembers`, etc.) and `UserProfile`/`WorkspaceInvitation` schemas remain unused in live single-user execution.
+3. **Duplicated Small Helpers Between `vault-service.ts` and `vault-import.ts`:**
    - `toPosixPath`, `extractCustomFrontmatter`, `inferMediaKind*`, and `inferMime*` exist independently in both `vault-service.ts` and `vault-import.ts`.
-5. **Monolithic Frontend Bundle (`apps/web`):**
-   - `vite build` warns about `~1.64 MB` JS chunk size (`~496 kB` gzip) due to bundling Tiptap, Lowlight (`common`), and KaTeX synchronously in one chunk (`[[Performance Considerations]]`).
-6. **`README.md` Minimal & Empty Placeholder Vault (`Kreotion Project Brain/`):**
-   - Root `README.md` contains only `# Kreotion`; `Kreotion Project Brain/` contains only `.obsidian/` config files and empty folders.
+4. **Resolved Previously Flagged Debt (`2026-12-15`):**
+   - *Frontend Monolithic Bundle Warning:* **RESOLVED** (`vite.config.ts` manual chunks + `React.lazy` routes reduced main entry chunk from `~1.64 MB` to `265.34 kB`).
+   - *`/docs/` & `README.md` Drift:* **RESOLVED** (`README.md`, all `9` `/docs/*.md` files, and `Kreotion-Project-Brain/` synchronized with verified source).
+   - *Empty Placeholder `Kreotion Project Brain/` Dir:* **RESOLVED** (removed from workspace root).
 
 ## Source Code References
 

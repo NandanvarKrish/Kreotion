@@ -13,7 +13,10 @@ export function getGreeting(date: Date = new Date()): string {
 }
 
 export function formatRelativeTime(isoDate: string): string {
-  const diffMs = Date.now() - new Date(isoDate).getTime();
+  const parsed = new Date(isoDate);
+  const ts = parsed.getTime();
+  if (Number.isNaN(ts)) return '';
+  const diffMs = Date.now() - ts;
   const diffMins = Math.max(0, Math.floor(diffMs / 60_000));
   if (diffMins < 1) return 'Just now';
   if (diffMins < 60) return `${String(diffMins)}m ago`;
@@ -23,7 +26,7 @@ export function formatRelativeTime(isoDate: string): string {
   if (diffDays === 1) return 'Yesterday';
   if (diffDays < 7) return `${String(diffDays)}d ago`;
   return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(
-    new Date(isoDate),
+    parsed,
   );
 }
 

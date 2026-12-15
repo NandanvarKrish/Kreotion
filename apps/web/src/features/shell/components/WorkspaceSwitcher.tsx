@@ -46,6 +46,16 @@ export function WorkspaceSwitcher({
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
 
+  const handleOpenChange = React.useCallback((nextOpen: boolean) => {
+    setCreateOpen(nextOpen);
+    if (!nextOpen) {
+      setWorkspaceName('');
+      setDescription('');
+      setIcon('K');
+      setErrorMsg(null);
+    }
+  }, []);
+
   const handleCreate = async (e: React.SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!workspaceName.trim()) return;
@@ -149,7 +159,7 @@ export function WorkspaceSwitcher({
         </DropdownMenuContent>
       </DropdownMenu>
 
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+      <Dialog open={createOpen} onOpenChange={handleOpenChange}>
         <DialogContent>
           <form onSubmit={(e) => void handleCreate(e)}>
             <DialogHeader>
@@ -194,6 +204,7 @@ export function WorkspaceSwitcher({
                 <Input
                   id="workspace-name-input"
                   placeholder="e.g. Acme Engineering"
+                  maxLength={80}
                   value={workspaceName}
                   onChange={(e) => {
                     setWorkspaceName(e.target.value);

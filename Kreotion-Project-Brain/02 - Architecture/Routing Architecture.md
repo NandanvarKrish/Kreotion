@@ -25,13 +25,15 @@ related:
    ```ts
    export type ShellRoute =
      | { kind: 'home' }
+     | { kind: 'tasks' }
      | { kind: 'inbox' }
      | { kind: 'page'; pageId: string };
    ```
 3. **Navigation Triggers (`navigate(route)`):**
-   - Sidebar primary items switch between `{ kind: 'home' }` and `{ kind: 'inbox' }`.
-   - `SidebarPageTreeNode`, `HomeDashboard` cards, `SearchCommandDialog`, `TopBar` breadcrumbs, and `PageViewShell` sub-page pills navigate to `{ kind: 'page', pageId }`.
-   - Internal links inside `BlockEditor` (`kreotion://page/<uuid>`, `kreotion://note/<title>`, or relative `.md` targets) intercept `<a href>` clicks in `<EditorContent onClick>` and call `onNavigatePage(targetId)` -> `navigate({ kind: 'page', pageId: targetId })`.
+   - Sidebar primary items and `CommandPaletteDialog` (`Cmd/Ctrl+K`) switch between `{ kind: 'home' }`, `{ kind: 'tasks' }`, and `{ kind: 'inbox' }`.
+   - `SidebarPageTreeNode`, `SidebarRecentSection`, `HomeDashboard` cards, `SearchCommandDialog` (`Cmd/Ctrl+Shift+F`), `TopBar` breadcrumbs, and `PageViewShell` sub-page pills navigate to `{ kind: 'page', pageId }`.
+   - Opening a page invokes `onRecordPageOpen` (`POST /api/pages/:id/open`) once per transition to update recent history.
+   - Internal links inside `BlockEditor` (`kreotion://page/<uuid>`, `kreotion://note/<title>`, or relative `.md` targets) intercept `<a href>` clicks in `<EditorContent onClick>` (ignoring `[contenteditable="false"]`, `[download]`, `/api/...`) and call `onNavigatePage(targetId)` -> `navigate({ kind: 'page', pageId: targetId })`.
    - Switching active workspace automatically resets `activeRoute` to `{ kind: 'home' }`.
    - Trashing the currently viewed page resets `activeRoute` to `{ kind: 'home' }`.
 

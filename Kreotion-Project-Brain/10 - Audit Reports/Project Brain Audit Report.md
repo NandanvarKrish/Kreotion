@@ -15,7 +15,7 @@ related:
 
 # Project Brain Audit Report
 
-> **Audit Date:** 2026-12-14  
+> **Audit Date:** 2026-12-14 *(Historical baseline snapshot — superseded by [[Documentation Synchronization Audit]] on 2026-12-15)*  
 > **Scope:** Independent full-repository inspection and Obsidian Project Brain generation inside `Kreotion-Project-Brain/`.  
 > **Constraint Check:** Zero files modified or created outside `Kreotion-Project-Brain/` during this audit task.
 

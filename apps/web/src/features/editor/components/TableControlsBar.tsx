@@ -1,3 +1,4 @@
+import * as React from 'react';
 import type { Editor } from '@tiptap/react';
 import { Columns, Rows, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -7,6 +8,20 @@ interface TableControlsBarProps {
 }
 
 export function TableControlsBar({ editor }: TableControlsBarProps) {
+  const [, bump] = React.useReducer((c: number) => c + 1, 0);
+
+  React.useEffect(() => {
+    const onSelectionOrDoc = () => {
+      bump();
+    };
+    editor.on('selectionUpdate', onSelectionOrDoc);
+    editor.on('update', onSelectionOrDoc);
+    return () => {
+      editor.off('selectionUpdate', onSelectionOrDoc);
+      editor.off('update', onSelectionOrDoc);
+    };
+  }, [editor]);
+
   if (!editor.isEditable || !editor.isActive('table')) {
     return null;
   }

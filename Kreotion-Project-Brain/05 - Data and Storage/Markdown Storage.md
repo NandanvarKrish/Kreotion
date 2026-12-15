@@ -26,10 +26,10 @@ Bidirectional serializer and parser converting ProseMirror `BlockRecord` rows in
 
 Every page file contains:
 1. **YAML Frontmatter (`yaml-frontmatter.ts`):**
-   - Reserved Kreotion keys written by `buildPageFrontmatter()`: `id`, `workspaceId`, `parentId`, `title`, `icon`, `kind`, `visibility`, `isFavorite`, `isDeleted`, `deletedAt`, `orderKey`, `docVersion`, `createdAt`, `updatedAt`.
-   - Any imported/custom YAML keys (e.g., `tags`, `author`, `aliases`) are retained inside `pages.frontmatter_json` and merged cleanly above reserved keys when serializing back to disk.
+   - Reserved Kreotion keys written by `buildPageFrontmatter()`: `id`, `workspaceId`, `parentId`, `title`, `icon`, `kind`, `visibility`, `isFavorite`, `isDeleted`, `deletedAt`, `orderKey`, `docVersion`, `createdAt`, `updatedAt`, plus normalized `tags` array when present.
+   - Any imported/custom YAML keys (e.g., `author`, `aliases`) are retained inside `pages.frontmatter_json` and merged cleanly above reserved keys when serializing back to disk.
 2. **Markdown Body (`markdown-codec.ts`):**
-   - Headings (`#`/`##`/`###`), Paragraphs (with inline `**bold**`, `*italic*`, `` `code` ``, `~~strike~~`, `<u>underline</u>`, `==highlight==`, `@mention`, `[label](href)`), nested lists (`- `, `1. `, `- [x] `), GFM pipe tables, fenced code blocks (` ```lang `), KaTeX equations (`$$`), Obsidian/foldable callouts (`> [!NOTE]+`), `<details><summary>` toggles, horizontal rules (`---`), `![alt](../Attachments/...)` / `[file](../Attachments/...)`, `[[_TOC_]]`, and HTML comments (`<!-- kreotion:breadcrumb -->`).
+   - Headings (`#`/`##`/`###`), Paragraphs (with inline `**bold**`, `*italic*`, `` `code` ``, `~~strike~~`, `<u>underline</u>`, `==highlight==`, `@mention`, `[label](href)`), nested lists (`- `, `1. `, `- [x] ` tracked by `extractMarkdownTasks` for [[Task Manager]]), GFM pipe tables, fenced code blocks (` ```lang `), KaTeX equations (`$$`), Obsidian/foldable callouts (`> [!NOTE]+`), `<details><summary>` toggles, horizontal rules (`---`), `![alt](../Attachments/...)` / `[file](../Attachments/...)`, `[[_TOC_]]`, and HTML comments (`<!-- kreotion:breadcrumb -->`).
    - Internal links (`kreotion://page/<uuid>`) serialize via `buildWorkspacePageHrefResolver` to standard relative `.md` paths (e.g., `./Roadmap.md` or `../Guides/Onboarding.md`) when saving or importing!
 
 ---
@@ -41,7 +41,7 @@ Every page file contains:
 ## Source Code References
 
 - `packages/shared/src/markdown/yaml-frontmatter.ts` — Custom fault-tolerant YAML frontmatter parser & serializer.
-- `packages/shared/src/markdown/markdown-codec.ts` — `blocksToMarkdownBody`, `parseMarkdownToBlocks`, `markdownToBlockRecords`, `extractMarkdownReferences`.
+- `packages/shared/src/markdown/markdown-codec.ts` — `blocksToMarkdownBody`, `parseMarkdownToBlocks`, `markdownToBlockRecords`, `extractMarkdownReferences`, `extractMarkdownTasks`.
 - `apps/api/src/vault/vault-service.ts` — `writePageMarkdownFile` & `reconcileWorkspacePages`.
 
 ---

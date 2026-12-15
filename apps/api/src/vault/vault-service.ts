@@ -8,6 +8,7 @@ import {
   CreateWorkspaceTaskInputSchema,
   CreateWorkspaceTagRequestSchema,
   DeleteWorkspaceTagRequestSchema,
+  extractPlainTextFromNode,
   extractTagsFromFrontmatter,
   markdownToBlockRecords,
   normalizeTagList,
@@ -34,6 +35,7 @@ import {
   type ObsidianImportResult,
   type PageMedia,
   type PageNode,
+  type ProseMirrorJSONNode,
   type RecentPageEntry,
   type SavePageBlocksRequest,
   type SearchIndexRebuildResult,
@@ -283,19 +285,25 @@ function mapSqlPageToNode(row: SqlPageRow): PageNode {
   };
 }
 
+function parsePlainObjectJson(raw: string): Record<string, unknown> {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+    return {};
+  } catch {
+    return {};
+  }
+}
+
+function escapeSqlLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, '\\$&');
+}
+
 function mapSqlBlockToRecord(row: SqlBlockRow): BlockRecord {
-  let content: Record<string, unknown> = {};
-  let props: Record<string, unknown> = {};
-  try {
-    content = JSON.parse(row.content_json) as Record<string, unknown>;
-  } catch {
-    content = {};
-  }
-  try {
-    props = JSON.parse(row.props_json) as Record<string, unknown>;
-  } catch {
-    props = {};
-  }
+  const content = parsePlainObjectJson(row.content_json);
+  const props = parsePlainObjectJson(row.props_json);
   return {
     id: row.id,
     workspaceId: row.workspace_id,
@@ -391,6 +399,15 @@ export class KreotionVaultService {
     return this.vaultRoot;
   }
 
+  private addWarning(message: string): void {
+    if (!this.warnings.includes(message)) {
+      this.warnings.push(message);
+      if (this.warnings.length > 100) {
+        this.warnings.shift();
+      }
+    }
+  }
+
   private getConfigPath(): string {
     return path.join(this.vaultRoot, '.kreotion', 'config.json');
   }
@@ -433,7 +450,7 @@ export class KreotionVaultService {
           `config.corrupted-${String(Date.now())}.json`,
         );
         await fs.rename(configPath, backupPath).catch(() => undefined);
-        this.warnings.push('Recovered corrupted .kreotion/config.json safely.');
+        this.addWarning('Recovered corrupted .kreotion/config.json safely.');
       }
       const fallback: VaultConfigJson = {
         vaultVersion: 1,
@@ -492,6 +509,7 @@ export class KreotionVaultService {
     await ensureDir(workspacesDir);
     const entries = await fs.readdir(workspacesDir, { withFileTypes: true });
     const seenWorkspaceIds = new Set<string>();
+    this.warnings = [];
 
     for (const entry of entries) {
       if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
@@ -501,15 +519,23 @@ export class KreotionVaultService {
         continue;
       }
 
-      let parsedWs: Partial<WorkspaceMetadataJson>;
+      let parsedRaw: unknown;
       try {
-        parsedWs = JSON.parse(
-          await fs.readFile(wsJsonPath, 'utf-8'),
-        ) as Partial<WorkspaceMetadataJson>;
+        parsedRaw = JSON.parse(await fs.readFile(wsJsonPath, 'utf-8'));
       } catch {
-        this.warnings.push(`Skipped unreadable workspace metadata in Workspaces/${entry.name}/workspace.json`);
+        this.addWarning(
+          `Skipped unreadable workspace metadata in Workspaces/${entry.name}/workspace.json`,
+        );
         continue;
       }
+
+      if (!parsedRaw || typeof parsedRaw !== 'object' || Array.isArray(parsedRaw)) {
+        this.addWarning(
+          `Skipped invalid workspace metadata in Workspaces/${entry.name}/workspace.json`,
+        );
+        continue;
+      }
+      const parsedWs = parsedRaw as Partial<WorkspaceMetadataJson>;
 
       if (
         typeof parsedWs.id !== 'string' ||
@@ -517,7 +543,9 @@ export class KreotionVaultService {
         typeof parsedWs.name !== 'string' ||
         !parsedWs.name.trim()
       ) {
-        this.warnings.push(`Skipped invalid workspace metadata in Workspaces/${entry.name}/workspace.json`);
+        this.addWarning(
+          `Skipped invalid workspace metadata in Workspaces/${entry.name}/workspace.json`,
+        );
         continue;
       }
 
@@ -615,6 +643,7 @@ export class KreotionVaultService {
 
     const parsedPages: ParsedDiskPage[] = [];
     const pathToPageId = new Map<string, string>();
+    const usedPageIds = new Set<string>();
     const now = new Date().toISOString();
 
     for (const absPath of diskFiles) {
@@ -623,13 +652,17 @@ export class KreotionVaultService {
       const contentHash = sha256Hex(rawContent);
       const parsed = parseYamlFrontmatter(rawContent);
       if (parsed.error) {
-        this.warnings.push(`Malformed YAML frontmatter in ${relPath}: ${parsed.error}`);
+        this.addWarning(`Malformed YAML frontmatter in ${relPath}: ${parsed.error}`);
       }
 
       const fm = parsed.data;
       const existingRow = existingByPath.get(relPath);
       const fmId = typeof fm['id'] === 'string' && UUID_V4_REGEX.test(fm['id']) ? fm['id'] : null;
-      const pageId = fmId ?? existingRow?.id ?? deterministicUuid(`${workspaceId}:${relPath}`);
+      let pageId = fmId ?? existingRow?.id ?? deterministicUuid(`${workspaceId}:${relPath}`);
+      if (usedPageIds.has(pageId)) {
+        pageId = deterministicUuid(`${workspaceId}:dup:${relPath}`);
+      }
+      usedPageIds.add(pageId);
 
       const baseFileName = path.basename(relPath, '.md');
       const title =
@@ -698,38 +731,104 @@ export class KreotionVaultService {
     }
 
     const validPageIds = new Set(parsedPages.map((p) => p.id));
+    const pageById = new Map(parsedPages.map((p) => [p.id, p]));
 
-    // Order parents before children so foreign key `parent_id REFERENCES pages(id)` holds cleanly
-    const orderedPages = [...parsedPages].sort((a, b) => {
-      const depthA = a.relPath.split('/').length;
-      const depthB = b.relPath.split('/').length;
-      return depthA - depthB;
-    });
+    // Topologically order parents before children (breaking cycles safely) so FK `parent_id REFERENCES pages(id)` holds regardless of folder depth
+    const orderedPages: ParsedDiskPage[] = [];
+    const visitedTopo = new Set<string>();
+    const visitingTopo = new Set<string>();
+
+    const resolveEffectiveParentId = (page: ParsedDiskPage): string | null => {
+      if (
+        page.rawParentId &&
+        validPageIds.has(page.rawParentId) &&
+        page.rawParentId !== page.id
+      ) {
+        return page.rawParentId;
+      }
+      const parentFolder = path.posix.dirname(page.relPath);
+      if (parentFolder !== 'Pages') {
+        const candidateId = pathToPageId.get(`${parentFolder}.md`);
+        if (candidateId && candidateId !== page.id) {
+          return candidateId;
+        }
+      }
+      return null;
+    };
+
+    const visitTopo = (page: ParsedDiskPage): void => {
+      if (visitedTopo.has(page.id) || visitingTopo.has(page.id)) return;
+      visitingTopo.add(page.id);
+      const pId = resolveEffectiveParentId(page);
+      if (pId) {
+        const parentPage = pageById.get(pId);
+        if (parentPage && !visitingTopo.has(parentPage.id)) {
+          visitTopo(parentPage);
+        }
+      }
+      visitingTopo.delete(page.id);
+      visitedTopo.add(page.id);
+      orderedPages.push(page);
+    };
+
+    const depthSorted = [...parsedPages].sort(
+      (a, b) => a.relPath.split('/').length - b.relPath.split('/').length,
+    );
+    for (const p of depthSorted) {
+      visitTopo(p);
+    }
+
+    const wsRow = this.getWorkspaceRowOrThrow(workspaceId);
+    const removedRowIds: string[] = [];
 
     this.sqlite.runTransaction(() => {
-      for (const page of orderedPages) {
-        let resolvedParentId =
-          page.rawParentId && validPageIds.has(page.rawParentId) && page.rawParentId !== page.id
-            ? page.rawParentId
-            : null;
+      // Remove deleted rows and stage relocated file paths before updating so UNIQUE(workspace_id, file_path) handles path swaps safely
+      for (const row of existingRows) {
+        if (!validPageIds.has(row.id)) {
+          this.sqlite.removePageTags(row.id);
+          this.sqlite.db.prepare('DELETE FROM pages WHERE id = ?').run(row.id);
+          this.sqlite.removePageFts(row.id);
+          existingById.delete(row.id);
+          removedRowIds.push(row.id);
+        }
+      }
 
-        if (!resolvedParentId) {
-          const parentFolder = path.posix.dirname(page.relPath);
-          if (parentFolder !== 'Pages') {
-            const candidateParentMd = `${parentFolder}.md`;
-            const candidateId = pathToPageId.get(candidateParentMd);
-            if (candidateId && candidateId !== page.id) {
-              resolvedParentId = candidateId;
+      for (const page of orderedPages) {
+        const existingRow = existingById.get(page.id);
+        if (existingRow && existingRow.file_path !== page.relPath) {
+          this.sqlite.db
+            .prepare('UPDATE pages SET file_path = ? WHERE id = ?')
+            .run(`__pending__/${page.id}.md`, page.id);
+        }
+      }
+
+      const ancestorVisited = new Set<string>();
+      for (const page of orderedPages) {
+        let resolvedParentId = resolveEffectiveParentId(page);
+        if (resolvedParentId) {
+          ancestorVisited.clear();
+          ancestorVisited.add(page.id);
+          let cur: string | null = resolvedParentId;
+          while (cur) {
+            if (ancestorVisited.has(cur)) {
+              resolvedParentId = null;
+              break;
             }
+            ancestorVisited.add(cur);
+            const curPage = pageById.get(cur);
+            cur = curPage ? resolveEffectiveParentId(curPage) : null;
           }
         }
 
         // Remove stale conflicting row with same file_path under old ID if frontmatter ID changed
-        const oldPathRow = existingByPath.get(page.relPath);
+        const oldPathRow = this.sqlite.db
+          .prepare('SELECT id FROM pages WHERE workspace_id = ? AND file_path = ?')
+          .get(workspaceId, page.relPath) as { id: string } | undefined;
         if (oldPathRow && oldPathRow.id !== page.id) {
           this.sqlite.removePageTags(oldPathRow.id);
           this.sqlite.db.prepare('DELETE FROM pages WHERE id = ?').run(oldPathRow.id);
           this.sqlite.removePageFts(oldPathRow.id);
+          existingById.delete(oldPathRow.id);
         }
 
         const existedBefore = existingById.has(page.id);
@@ -844,26 +943,29 @@ export class KreotionVaultService {
             page.body,
             blocks.map((b) => b.plainText),
           );
-          const wsRow = this.getWorkspaceRowOrThrow(workspaceId);
           const { tags: fmTags, metadataText } = extractSearchMetadata(
             JSON.stringify(page.extraFrontmatter),
           );
-          this.sqlite.syncPageFts({
-            pageId: page.id,
-            workspaceId,
-            workspaceName: wsRow.name,
-            title: page.title,
-            filePath: page.relPath,
-            tags: fmTags,
-            metadataText,
-            bodyText,
-          });
-        } else {
+          if (!page.isDeleted) {
+            this.sqlite.syncPageFts({
+              pageId: page.id,
+              workspaceId,
+              workspaceName: wsRow.name,
+              title: page.title,
+              filePath: page.relPath,
+              tags: fmTags,
+              metadataText,
+              bodyText,
+            });
+          } else {
+            this.sqlite.removePageFts(page.id);
+            this.sqlite.removePageTags(page.id);
+          }
+        } else if (!page.isDeleted) {
           const hasFts = this.sqlite.db
             .prepare('SELECT 1 FROM pages_fts WHERE page_id = ? LIMIT 1')
             .get(page.id);
           if (!hasFts) {
-            const wsRow = this.getWorkspaceRowOrThrow(workspaceId);
             const { tags: fmTags, metadataText } = extractSearchMetadata(
               JSON.stringify(page.extraFrontmatter),
             );
@@ -880,15 +982,14 @@ export class KreotionVaultService {
           }
         }
       }
-
-      for (const row of existingRows) {
-        if (!validPageIds.has(row.id)) {
-          this.sqlite.removePageTags(row.id);
-          this.sqlite.db.prepare('DELETE FROM pages WHERE id = ?').run(row.id);
-          this.sqlite.removePageFts(row.id);
-        }
-      }
     });
+
+    for (const removedId of removedRowIds) {
+      await fs.rm(safeResolveInside(wsDir, 'Attachments', removedId), {
+        recursive: true,
+        force: true,
+      });
+    }
   }
 
   private getWorkspaceRowOrThrow(workspaceId: string): SqlWorkspaceRow {
@@ -1093,17 +1194,27 @@ export class KreotionVaultService {
     if (parsed.name !== existing.name) {
       const candidateFolder = sanitizeFsName(parsed.name, 'Workspace');
       if (candidateFolder !== existing.folder_name) {
-        const allocated = await allocateUniqueEntryName(
-          this.getWorkspacesDir(),
-          candidateFolder,
-          '',
-        );
         const oldDir = path.join(this.getWorkspacesDir(), existing.folder_name);
-        const newDir = path.join(this.getWorkspacesDir(), allocated);
-        if (await pathExists(oldDir)) {
-          await fs.rename(oldDir, newDir);
+        if (candidateFolder.toLowerCase() === existing.folder_name.toLowerCase()) {
+          const newDir = path.join(this.getWorkspacesDir(), candidateFolder);
+          if (await pathExists(oldDir)) {
+            const tempDir = path.join(this.getWorkspacesDir(), `.rename-${randomUUID()}`);
+            await fs.rename(oldDir, tempDir);
+            await fs.rename(tempDir, newDir);
+          }
+          nextFolderName = candidateFolder;
+        } else {
+          const allocated = await allocateUniqueEntryName(
+            this.getWorkspacesDir(),
+            candidateFolder,
+            '',
+          );
+          const newDir = path.join(this.getWorkspacesDir(), allocated);
+          if (await pathExists(oldDir)) {
+            await fs.rename(oldDir, newDir);
+          }
+          nextFolderName = allocated;
         }
-        nextFolderName = allocated;
       }
     }
 
@@ -1347,14 +1458,28 @@ export class KreotionVaultService {
       : path.join(wsDir, 'Pages');
     await ensureDir(nextParentDirAbs);
 
-    const newFileName = await allocateUniqueEntryName(nextParentDirAbs, targetTitle, '.md');
+    const baseCandidateFile = `${sanitizeFsName(targetTitle, 'untitled')}.md`;
+    const isCaseOnlySameDirRename =
+      nextParentDirAbs === path.dirname(oldAbsFile) &&
+      baseCandidateFile.toLowerCase() === path.basename(oldAbsFile).toLowerCase() &&
+      baseCandidateFile !== path.basename(oldAbsFile);
+
+    const newFileName = isCaseOnlySameDirRename
+      ? baseCandidateFile
+      : await allocateUniqueEntryName(nextParentDirAbs, targetTitle, '.md');
     const newAbsFile = path.join(nextParentDirAbs, newFileName);
     const newRelFile = toPosixPath(path.relative(wsDir, newAbsFile));
     const newSubDirRel = newRelFile.replace(/\.md$/i, '');
     const newSubDirAbs = safeResolveInside(wsDir, newSubDirRel);
 
     if (await pathExists(oldAbsFile)) {
-      await fs.rename(oldAbsFile, newAbsFile);
+      if (isCaseOnlySameDirRename) {
+        const tempFile = path.join(nextParentDirAbs, `.rename-${randomUUID()}.md`);
+        await fs.rename(oldAbsFile, tempFile);
+        await fs.rename(tempFile, newAbsFile);
+      } else {
+        await fs.rename(oldAbsFile, newAbsFile);
+      }
     }
 
     const updates: Array<{ id: string; filePath: string }> = [
@@ -1362,10 +1487,21 @@ export class KreotionVaultService {
     ];
 
     if (await pathExists(oldSubDirAbs)) {
-      await fs.rename(oldSubDirAbs, newSubDirAbs);
+      if (isCaseOnlySameDirRename) {
+        const tempSubDir = path.join(nextParentDirAbs, `.rename-${randomUUID()}`);
+        await fs.rename(oldSubDirAbs, tempSubDir);
+        await fs.rename(tempSubDir, newSubDirAbs);
+      } else {
+        await fs.rename(oldSubDirAbs, newSubDirAbs);
+      }
       const descendants = this.sqlite.db
-        .prepare('SELECT id, file_path FROM pages WHERE workspace_id = ? AND file_path LIKE ?')
-        .all(page.workspace_id, `${oldSubDirRel}/%`) as unknown as Array<{
+        .prepare(
+          "SELECT id, file_path FROM pages WHERE workspace_id = ? AND file_path LIKE ? ESCAPE '\\'",
+        )
+        .all(
+          page.workspace_id,
+          `${escapeSqlLikePattern(oldSubDirRel)}/%`,
+        ) as unknown as Array<{
         id: string;
         file_path: string;
       }>;
@@ -1391,6 +1527,22 @@ export class KreotionVaultService {
 
     if (nextParentId === pageId) {
       throw new VaultValidationError('A page cannot be its own parent');
+    }
+
+    // Walk candidate parent's ancestor chain to reject circular moves before modifying disk/DB
+    if (nextParentId !== null) {
+      const visitedAncestors = new Set<string>([pageId]);
+      let ancestorCursor: string | null = nextParentId;
+      while (ancestorCursor) {
+        if (visitedAncestors.has(ancestorCursor)) {
+          throw new VaultValidationError(
+            'Cannot move a page inside one of its own descendants',
+          );
+        }
+        visitedAncestors.add(ancestorCursor);
+        const ancestorRow = this.getPageRowOrThrow(ancestorCursor);
+        ancestorCursor = ancestorRow.parent_id;
+      }
     }
 
     let pathUpdates: Array<{ id: string; filePath: string }> = [];
@@ -1515,19 +1667,24 @@ export class KreotionVaultService {
         .prepare('SELECT plain_text FROM blocks WHERE page_id = ? AND is_deleted = 0 ORDER BY order_key')
         .all(pageId) as unknown as Array<{ plain_text: string }>;
       const pageMeta = extractSearchMetadata(updated.frontmatter_json);
-      this.sqlite.syncPageFts({
-        pageId,
-        workspaceId: updated.workspace_id,
-        workspaceName: ws.name,
-        title: updated.title,
-        filePath: updated.file_path,
-        tags: pageMeta.tags,
-        metadataText: pageMeta.metadataText,
-        bodyText: buildFtsBodyText(
-          bodyMarkdown,
-          blockTexts.map((b) => b.plain_text),
-        ),
-      });
+      if (updated.is_deleted === 1) {
+        this.sqlite.removePageFts(pageId);
+        this.sqlite.removePageTags(pageId);
+      } else {
+        this.sqlite.syncPageFts({
+          pageId,
+          workspaceId: updated.workspace_id,
+          workspaceName: ws.name,
+          title: updated.title,
+          filePath: updated.file_path,
+          tags: pageMeta.tags,
+          metadataText: pageMeta.metadataText,
+          bodyText: buildFtsBodyText(
+            bodyMarkdown,
+            blockTexts.map((b) => b.plain_text),
+          ),
+        });
+      }
     });
 
     await this.writePageMarkdownFile(ws.folder_name, updated, bodyMarkdown);
@@ -1537,8 +1694,13 @@ export class KreotionVaultService {
   async duplicatePage(pageId: string): Promise<PageNode> {
     const source = this.getPageRowOrThrow(pageId);
     const sourceTags = extractTagsFromFrontmatter(parseFrontmatterJson(source.frontmatter_json));
+    const maxPrefixLen = 240 - ' (Copy)'.length;
+    const baseTitle =
+      source.title.length > maxPrefixLen
+        ? source.title.slice(0, maxPrefixLen).trimEnd()
+        : source.title;
     const created = await this.createPage(source.workspace_id, {
-      title: `${source.title} (Copy)`,
+      title: `${baseTitle} (Copy)`,
       parentId: source.parent_id,
       visibility: source.visibility,
       kind: source.kind,
@@ -1578,8 +1740,13 @@ export class KreotionVaultService {
     const subDirAbs = safeResolveInside(wsDir, subDirRel);
 
     const descendantIds = this.sqlite.db
-      .prepare('SELECT id FROM pages WHERE workspace_id = ? AND file_path LIKE ?')
-      .all(existing.workspace_id, `${subDirRel}/%`) as unknown as Array<{ id: string }>;
+      .prepare(
+        "SELECT id FROM pages WHERE workspace_id = ? AND file_path LIKE ? ESCAPE '\\'",
+      )
+      .all(
+        existing.workspace_id,
+        `${escapeSqlLikePattern(subDirRel)}/%`,
+      ) as unknown as Array<{ id: string }>;
 
     this.sqlite.runTransaction(() => {
       this.sqlite.removePageFts(pageId);
@@ -1593,6 +1760,16 @@ export class KreotionVaultService {
 
     await fs.rm(absFile, { force: true });
     await fs.rm(subDirAbs, { recursive: true, force: true });
+    await fs.rm(safeResolveInside(wsDir, 'Attachments', pageId), {
+      recursive: true,
+      force: true,
+    });
+    for (const child of descendantIds) {
+      await fs.rm(safeResolveInside(wsDir, 'Attachments', child.id), {
+        recursive: true,
+        force: true,
+      });
+    }
     await this.syncRecentActivityMetadataFile();
     await this.persistWorkspaceTasksFiles(existing.workspace_id);
   }
@@ -1738,7 +1915,7 @@ export class KreotionVaultService {
     const terms = trimmed.split(/\s+/).filter(Boolean);
     const lowerTerms = terms.map((t) => t.toLowerCase());
     const ftsQuery = terms
-      .map((term) => term.replace(/[^a-zA-Z0-9_-]/g, ''))
+      .map((term) => term.replace(/[^\p{L}\p{N}_-]+/gu, ''))
       .filter(Boolean)
       .map((term) => `"${term}"*`)
       .join(' ');
@@ -1816,7 +1993,7 @@ export class KreotionVaultService {
              WHERE p.is_deleted = 0
                ${wsFilter}
                AND pages_fts MATCH ?
-             ORDER BY bm25(pages_fts, 10.0, 6.0, 3.0, 5.0, 1.0), p.updated_at DESC
+             ORDER BY bm25(pages_fts, 0.0, 0.0, 10.0, 6.0, 3.0, 5.0, 1.0), p.updated_at DESC
              LIMIT ?`,
           )
           .all(...params) as unknown as RawSearchRow[];
@@ -1833,10 +2010,10 @@ export class KreotionVaultService {
       const likeClauses = lowerTerms
         .map(
           () =>
-            "LOWER(p.title || ' ' || p.file_path || ' ' || w.name || ' ' || COALESCE(f.tags_text, '') || ' ' || COALESCE(f.body_text, '')) LIKE ?",
+            "LOWER(p.title || ' ' || p.file_path || ' ' || w.name || ' ' || COALESCE(f.tags_text, '') || ' ' || COALESCE(f.body_text, '')) LIKE ? ESCAPE '\\'",
         )
         .join(' AND ');
-      const likeParams = lowerTerms.map((t) => `%${t}%`);
+      const likeParams = lowerTerms.map((t) => `%${escapeSqlLikePattern(t)}%`);
       const params = options.workspaceId
         ? [options.workspaceId, ...likeParams, maxLimit]
         : [...likeParams, maxLimit];
@@ -2150,8 +2327,16 @@ export class KreotionVaultService {
   ): Promise<{ buffer: Buffer; mimeType: string; fileName: string }> {
     const ws = this.getWorkspaceRowOrThrow(workspaceId);
     const wsDir = path.join(this.getWorkspacesDir(), ws.folder_name);
-    const cleanRel = relativePath.replace(/^\/+/, '');
-    const absFile = safeResolveInside(wsDir, cleanRel);
+    const attachmentsDir = path.join(wsDir, 'Attachments');
+    const cleanRel = relativePath.replace(/^\/+/, '').replace(/\\/g, '/');
+    const subPath = cleanRel.startsWith('Attachments/')
+      ? cleanRel.slice('Attachments/'.length)
+      : cleanRel;
+    if (!subPath) {
+      throw new VaultValidationError('Invalid attachment path');
+    }
+    const absFile = safeResolveInside(attachmentsDir, subPath);
+    const normalizedDbRel = `Attachments/${toPosixPath(path.relative(attachmentsDir, absFile))}`;
 
     if (!(await pathExists(absFile))) {
       throw new VaultNotFoundError('Attachment not found on disk');
@@ -2161,7 +2346,7 @@ export class KreotionVaultService {
       .prepare(
         'SELECT mime_type, file_name FROM attachments WHERE workspace_id = ? AND relative_path = ?',
       )
-      .get(workspaceId, toPosixPath(cleanRel)) as
+      .get(workspaceId, normalizedDbRel) as
       | { mime_type: string; file_name: string }
       | undefined;
 
@@ -3419,7 +3604,7 @@ export class KreotionVaultService {
 
     // Update Markdown block content on disk if title or completed changed
     if (input.title !== undefined || input.completed !== undefined) {
-      const doc = JSON.parse(blockRow.content_json) as Record<string, unknown>;
+      const doc = parsePlainObjectJson(blockRow.content_json);
       let cursor: Record<string, unknown> = doc;
       for (const segment of itemPath) {
         const children = cursor['content'];
@@ -3468,6 +3653,10 @@ export class KreotionVaultService {
       }
 
       const props = parseFrontmatterJson(blockRow.props_json);
+      const updatedPlainText = extractPlainTextFromNode({
+        ...(doc as unknown as ProseMirrorJSONNode),
+        type: blockRow.type,
+      });
       await this.savePageBlocks(blockRow.page_id, {
         expectedDocVersion: page.doc_version,
         upserts: [
@@ -3478,7 +3667,7 @@ export class KreotionVaultService {
             orderKey: blockRow.order_key,
             content: doc,
             props,
-            plainText: input.title ?? blockRow.plain_text,
+            plainText: updatedPlainText || blockRow.plain_text,
           },
         ],
         deleteIds: [],
@@ -3564,7 +3753,8 @@ export class KreotionVaultService {
     }
 
     const page = this.getPageRowOrThrow(blockRow.page_id);
-    const doc = JSON.parse(blockRow.content_json) as Record<string, unknown>;
+    const doc = parsePlainObjectJson(blockRow.content_json);
+    const ancestors: Array<{ parent: Record<string, unknown>; index: number }> = [];
     let parentList: Record<string, unknown> = doc;
     for (let i = 0; i < itemPath.length - 1; i++) {
       const seg = itemPath[i] ?? 0;
@@ -3572,7 +3762,12 @@ export class KreotionVaultService {
       if (!Array.isArray(children) || seg < 0 || seg >= children.length) {
         throw new VaultValidationError('Task item path does not exist');
       }
-      parentList = children[seg] as Record<string, unknown>;
+      const child: unknown = children[seg];
+      if (!child || typeof child !== 'object') {
+        throw new VaultValidationError('Task item path does not exist');
+      }
+      ancestors.push({ parent: parentList, index: seg });
+      parentList = child as Record<string, unknown>;
     }
 
     const listContent = parentList['content'];
@@ -3582,6 +3777,14 @@ export class KreotionVaultService {
     }
 
     listContent.splice(targetIdx, 1);
+    // Prune empty nested taskList inside parent taskItem if last nested item was deleted
+    if (ancestors.length > 0 && listContent.length === 0) {
+      const immediateOwner = ancestors[ancestors.length - 1];
+      const ownerChildren = immediateOwner?.parent['content'];
+      if (immediateOwner && Array.isArray(ownerChildren)) {
+        ownerChildren.splice(immediateOwner.index, 1);
+      }
+    }
 
     const props = parseFrontmatterJson(blockRow.props_json);
     if (Array.isArray(doc['content']) && doc['content'].length === 0) {
@@ -3591,6 +3794,10 @@ export class KreotionVaultService {
         deleteIds: [blockRow.id],
       });
     } else {
+      const updatedPlainText = extractPlainTextFromNode({
+        ...(doc as unknown as ProseMirrorJSONNode),
+        type: blockRow.type,
+      });
       await this.savePageBlocks(blockRow.page_id, {
         expectedDocVersion: page.doc_version,
         upserts: [
@@ -3601,7 +3808,7 @@ export class KreotionVaultService {
             orderKey: blockRow.order_key,
             content: doc,
             props,
-            plainText: blockRow.plain_text,
+            plainText: updatedPlainText,
           },
         ],
         deleteIds: [],

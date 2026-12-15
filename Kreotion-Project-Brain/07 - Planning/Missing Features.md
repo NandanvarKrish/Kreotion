@@ -19,7 +19,7 @@ Capabilities requested in the product vision / PRD (`docs/PRODUCT_REQUIREMENTS.m
 ---
 
 1. **Relational Database Engine & Multi-View Suite (NOT IMPLEMENTED):**
-   - No database schema/property system (`Text`, `Number`, `Select`, `Status`, `Date`, `Person`, `Relation`, `Rollup`, `Formula`), no Table/Board/List/Calendar/Gallery/Timeline views. Only empty `Workspaces/<Name>/Databases/` directory exists.
+   - While built-in [[Task Manager]] stores JSON in `Workspaces/<Name>/Databases/{tasks,markdown-task-meta}.json`, there is still no user-defined Notion-style database schema/property system (`Text`, `Number`, `Select`, `Status`, `Date`, `Person`, `Relation`, `Rollup`, `Formula`), and no Table/Board/List/Calendar/Gallery/Timeline database views.
 2. **Sidebar Drag-and-Drop Reordering (`dnd-kit`) (NOT IMPLEMENTED):**
    - No UI drag-and-drop reparenting or sibling reordering in `SidebarPageTree.tsx`.
 3. **Backlinks UI Panel (NOT IMPLEMENTED):**

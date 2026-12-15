@@ -5,6 +5,25 @@ import { isSafeLinkUrl } from '@kreotion/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
+function isAllowedHttpUrl(rawUrl: string): boolean {
+  if (!isSafeLinkUrl(rawUrl)) return false;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return false;
+    }
+    if (
+      typeof window !== 'undefined' &&
+      parsed.origin === window.location.origin
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function normalizeEmbedUrl(rawUrl: string): string {
   try {
     const parsed = new URL(rawUrl);
@@ -12,13 +31,13 @@ function normalizeEmbedUrl(rawUrl: string): string {
       (parsed.hostname === 'www.youtube.com' || parsed.hostname === 'youtube.com') &&
       parsed.searchParams.get('v')
     ) {
-      return `https://www.youtube.com/embed/${parsed.searchParams.get('v') ?? ''}`;
+      return `https://www.youtube.com/embed/${encodeURIComponent(parsed.searchParams.get('v') ?? '')}`;
     }
     if (parsed.hostname === 'youtu.be' && parsed.pathname.length > 1) {
-      return `https://www.youtube.com/embed/${parsed.pathname.slice(1)}`;
+      return `https://www.youtube.com/embed/${encodeURIComponent(parsed.pathname.slice(1))}`;
     }
     if (parsed.hostname === 'vimeo.com' && /^\/\d+$/.test(parsed.pathname)) {
-      return `https://player.vimeo.com/video${parsed.pathname}`;
+      return `https://player.vimeo.com/video/${encodeURIComponent(parsed.pathname.slice(1))}`;
     }
     return parsed.toString();
   } catch {
@@ -39,10 +58,14 @@ export function EmbedBlockView({
   const [draftUrl, setDraftUrl] = React.useState(url);
   const [urlError, setUrlError] = React.useState<string | null>(null);
 
+  React.useEffect(() => {
+    setDraftUrl(url);
+  }, [url]);
+
   const handleSubmit = (e: React.SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!isSafeLinkUrl(draftUrl)) {
-      setUrlError('Enter a valid https:// URL to embed.');
+    if (!isAllowedHttpUrl(draftUrl)) {
+      setUrlError('Enter a valid external http(s):// URL to embed.');
       return;
     }
     setUrlError(null);
@@ -111,7 +134,7 @@ export function EmbedBlockView({
               )}
             </div>
           </div>
-          {isSafeLinkUrl(url) && (
+          {isAllowedHttpUrl(url) && (
             <iframe
               src={url}
               title="Embedded content"

@@ -91,12 +91,19 @@ export function blocksToProseMirrorDoc(blocks: BlockRecord[]): ProseMirrorJSONDo
   }
 
   const nodes: ProseMirrorJSONNode[] = activeBlocks.map((block) => {
-    const rawContent = block.content as unknown as ProseMirrorJSONNode;
+    const rawContent =
+      typeof block.content === 'object' && !Array.isArray(block.content)
+        ? (block.content as unknown as ProseMirrorJSONNode)
+        : ({} as ProseMirrorJSONNode);
+    const safeProps =
+      typeof block.props === 'object' && !Array.isArray(block.props)
+        ? block.props
+        : {};
     return {
       ...rawContent,
       type: block.type,
       attrs: {
-        ...block.props,
+        ...safeProps,
         blockId: block.id,
         orderKey: block.orderKey,
       },
